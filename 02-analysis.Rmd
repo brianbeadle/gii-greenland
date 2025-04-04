@@ -1,0 +1,530 @@
+---
+title: 'Gender Inequality Index'
+subtitle: 'Constructing a time-series index for Greenland'
+author: "Brian Beadle"
+date: "`r Sys.Date()`"
+output:
+  rmdformats::material:
+    self_contained: true
+    thumbnails: false
+    lightbox: false
+    gallery: false
+    highlight: tango
+    fig_width: 11
+    fig_height: 7
+---
+
+```{r, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r, include=FALSE}
+rm(list = ls())
+library(haven)
+library(tictoc)
+library(dplyr)
+library(tidyr)
+library(tidyverse)
+library(readxl)
+library(purrr)
+library(caret)
+library(kableExtra)
+
+setwd("C:/Users/Beadle/Documents/GitHub/inequality-greenland")
+```
+
+# Loading raw data
+
+GINI index
+
+```{r}
+gini <- read.csv("raw/INXIU101_20250221-204009.csv")
+
+gini <- gini %>%
+  select(-indicator)
+
+colnames(gini)[colnames(gini) == 
+                "Inequality.indicators.on.equivalised.disposable.income"] <- "gini"
+```
+
+Real income per person
+
+```{r}
+income <- read.csv("raw/INXPI501_20250221-204401.csv")
+
+income <- income %>%
+  select(-unit, -type.of.income)
+
+colnames(income)[colnames(income) == 
+                "Real.income.for.persons..14.years..."] <- "income"
+```
+
+Deaths from pregnancy-related complications
+
+```{r}
+preg_deaths <- read.csv("raw/SUXLDA1A_20250217-230132.csv")
+
+preg_deaths <- preg_deaths %>%
+  select(-causes, -district)
+
+colnames(preg_deaths)[colnames(preg_deaths) == 
+                        "Underlying.Causes.of.Death..a.list."] <- "deaths"
+```
+
+Number of live births
+
+```{r}
+preg_births <- read.csv("raw/BEXFERT_20250217-233606.csv")
+
+preg_births <- preg_births %>%
+  select(-mother.s.place.of.birth)
+
+colnames(preg_births)[colnames(preg_births) == 
+                    "Live.births.by.Greenland.s.administrative.division"] <- "births"
+```
+
+Number of births to mothers age 12-19
+
+```{r}
+teen_births <- read.csv("raw/BEXFERT_20250217-234155.csv")
+
+teen_births <- teen_births %>%
+  select(-mother.s.place.of.birth)
+
+colnames(teen_births)[colnames(teen_births) == 
+                        "mother.s.age"] <- "age"
+colnames(teen_births)[colnames(teen_births) == 
+                "Live.births.by.Greenland.s.administrative.division"] <- "teen_births"
+
+teen_births <- teen_births %>%
+  group_by(time) %>%
+  summarise(teen_births = sum(teen_births, na.rm = TRUE))
+```
+
+Total girls in country age 12-19
+
+```{r}
+teen_total <- read.csv("raw/BEXST6_20250218-001652.csv")
+
+teen_total <- teen_total %>%
+  select(-citizenship, -gender)
+
+colnames(teen_total)[colnames(teen_total) == "Population"] <- "teen_total"
+
+teen_total <- teen_total %>%
+  mutate(time = as.integer(time)) %>%
+  group_by(time) %>%
+  summarise(teen_total = sum(teen_total, na.rm = TRUE))
+```
+
+Total population by gender
+
+```{r}
+population_gender <- read.csv("raw/BEXST6_20250218-174550.csv")
+
+population_gender <- population_gender %>%
+  select(-citizenship)
+
+population_gender <- population_gender %>%
+  pivot_wider(names_from = gender, values_from = Population)
+
+colnames(population_gender)[colnames(population_gender) == "Men"] <- "pop_male"
+colnames(population_gender)[colnames(population_gender) == "Women"] <- "pop_female"
+```
+
+Proportion of populations with at least secondary degree
+
+```{r}
+education_gender <- read.csv("raw/UDXISCPROH_20250222-224753.csv")
+
+education_gender <- education_gender %>%
+  select(-unit, -level.of.education)
+
+colnames(education_gender)[colnames(education_gender) == 
+                             "Educational.attainment..16.74.years."] <- "education"
+
+education_gender <- education_gender %>%
+  pivot_wider(names_from = gender, values_from = education)
+
+colnames(education_gender)[colnames(education_gender) == "Men"] <- "se_m"
+colnames(education_gender)[colnames(education_gender) == "Women"] <- "se_f"
+```
+
+Employment rate by gender (2 files)
+
+```{r}
+emprate_new <- read.csv("raw/ARXBFB05_20250218-203038.csv")
+
+emprate_new <- emprate_new %>%
+  select(-inventory.variable)
+
+colnames(emprate_new)[colnames(emprate_new) == 
+       "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
+
+emprate_new <- emprate_new %>%
+  pivot_wider(names_from = gender, values_from = emprate)
+
+colnames(emprate_new)[colnames(emprate_new) == "Men"] <- "lfpr_m"
+colnames(emprate_new)[colnames(emprate_new) == "Women"] <- "lfpr_f"
+```
+
+```{r}
+emprate_old <- read.csv("raw/ARXBFB6_old_20250218-203313.csv")
+
+emprate_old <- emprate_old %>%
+  select(-inventory.variable)
+
+colnames(emprate_old)[colnames(emprate_old) == 
+        "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
+
+emprate_old <- emprate_old %>%
+  pivot_wider(names_from = gender, values_from = emprate)
+
+colnames(emprate_old)[colnames(emprate_old) == "Men"] <- "lfpr_m"
+colnames(emprate_old)[colnames(emprate_old) == "Women"] <- "lfpr_f"
+
+emprate_old <- emprate_old %>%
+  filter(time <= 2015)
+
+emprate_gender <- bind_rows(emprate_new, emprate_old)
+```
+
+# Data modifications
+
+Merging all files into a single object
+
+```{r}
+dlist <- list(
+  preg_deaths,
+  preg_births,
+  teen_births,
+  teen_total,
+  population_gender,
+  education_gender,
+  emprate_gender,
+  gini,
+  income
+)
+
+d <- reduce(dlist, full_join, by = "time")
+```
+
+Rename 'time' to 'year'
+
+```{r}
+d <- d %>%
+  rename(year = time)
+```
+
+Employment rates only exist after 2007, so a regression-based imputation method is used to estimate gender-specific employment rates back to 2002
+
+First, splitting the data into complete and missing subsets
+
+```{r}
+d_complete <- d %>% filter(!is.na(lfpr_m))
+d_missing <- d %>% filter(is.na(lfpr_m))
+```
+
+Training regression models for imputation
+
+```{r}
+model_male <- train(
+  lfpr_m ~ pop_male + pop_female + gini + income,  # Predictors
+  data = d_complete,                               # Training data
+  method = "lm",                                      # Linear regression
+  trControl = trainControl(method = "cv", number = 5) # Cross-validation
+)
+```
+
+```{r}
+model_female <- train(
+  lfpr_f ~ pop_male + pop_female + gini + income,  # Predictors
+  data = d_complete,                                    # Training data
+  method = "lm",                                           # Linear regression
+  trControl = trainControl(method = "cv", number = 5)      # Cross-validation
+)
+```
+
+Remove rows with missing predictors
+
+```{r}
+d_missing <- d_missing %>%
+  filter(!is.na(deaths)) %>%
+  filter(!is.na(se_m)) %>%
+  filter(!is.na(se_f)) %>%
+  filter(!is.na(gini)) %>%
+  filter(!is.na(income))
+```
+
+Imputing missing values using the trained models
+
+```{r}
+d_missing <- d_missing %>%
+  mutate(
+    lfpr_m = predict(model_male, newdata = d_missing),
+    lfpr_f = predict(model_female, newdata = d_missing) 
+  )
+```
+
+Combine the complete and imputed data
+
+```{r}
+d <- bind_rows(d_complete, d_missing) %>%
+  arrange(year)
+```
+
+Viewing the imputed data
+
+```{r}
+print(d)
+```
+
+Remove individual objects from the environment
+
+```{r}
+rm(list = c("preg_deaths", "preg_births", "teen_births", "teen_total", 
+            "population_gender", "education_gender", "emprate_gender", 
+            "emprate_old", "emprate_new", "dlist", "income"))
+```
+
+Inspecting the data set
+
+```{r}
+head(d)
+```
+
+Truncating data set since many variables are missing > 2022
+
+```{r}
+d <- d %>%
+  filter(year <= 2022)
+```
+
+# Indicator calculations
+
+## Health dimension
+
+Maternal mortality ratio: deaths per 100,000 live births
+
+```{r}
+d <- d %>%
+  mutate(mmr = (deaths / births) * 100000,
+         mmr = ifelse(mmr < 10, 10, mmr)) %>%
+  mutate(mmr = mean(mmr, na.rm = TRUE)) #%>%
+  #mutate(mmr = 10) %>%
+  #select(-deaths, -births)
+
+print(d$mmr)
+```
+
+Adolescent birth rate
+
+```{r}
+d <- d %>%
+  mutate(abr = (teen_births / teen_total) * 1000) %>%
+  select(-starts_with("teen_"))
+```
+
+## Empowerment dimension
+
+Gender share of parliament seats
+
+```{r}
+d <- d %>%
+  mutate(pr_f = 0.226) %>%
+  mutate(
+    pr_f = ifelse(year >= 2005 & year < 2009, 0.258, pr_f),
+    pr_f = ifelse(year >= 2010 & year < 2013, 0.29, pr_f),
+    pr_f = ifelse(year >= 2014 & year < 2018, 0.323, pr_f),
+    pr_f = ifelse(year >= 2018, 0.387, pr_f)
+  ) %>%
+  mutate(pr_m = 0.226) %>%
+  mutate(
+    pr_m = ifelse(year >= 2005 & year < 2009, 0.742, pr_m),
+    pr_m = ifelse(year >= 2010 & year < 2013, 0.71, pr_m),
+    pr_m = ifelse(year >= 2014 & year < 2018, 0.677, pr_m),
+    pr_m = ifelse(year >= 2018, 0.613, pr_m)
+  ) 
+
+d <- d %>%
+  mutate(pr_f = pr_f * 100) %>%
+  mutate(pr_m = pr_m * 100)
+
+```
+
+Proportion of population with at least secondary education
+
+```{r}
+d <- d %>%
+  mutate(
+    #se_m = se_m / 100,
+    #se_f = se_f / 100
+    se_f = 1,
+    se_m = 1
+  )
+```
+
+## Labor dimension
+
+```{r}
+d <- d %>%
+  mutate(
+    lfpr_f = lfpr_f / 100,
+    lfpr_m = lfpr_m / 100
+  )
+```
+
+Inspecting the data set
+
+```{r}
+head(d)
+```
+
+# Cross-sectional calculations
+
+The following section tests the computations used to generate the index. Calculations are performed for all countries using the 2022 data to verify the accuracy of the estimations. 
+
+## Data prep
+
+Prepping using data set for cross-sectional merge with UN data 
+
+```{r}
+d_2022 <- d %>%
+  filter(year == 2022) %>%
+  select(-pop_male,
+         -pop_female,
+         -gini,
+         -income,
+         -year) %>%
+  mutate(country = "Greenland",
+         gii = 0) 
+```
+
+Importing and prepping UN data, and merging Greenland data
+
+```{r}
+d2 <- read_excel("raw/hdr-data-all-2022.xlsx")
+
+d2 <- d2 %>%
+  select(-countryIsoCode, 
+         -indexCode, 
+         -index, 
+         -dimension, 
+         -note,
+         -indicator,
+         -year) %>%
+  pivot_wider(
+    names_from = indicatorCode,
+    values_from = value
+  ) %>%
+  mutate(
+    lfpr_f = lfpr_f / 100,
+    lfpr_m = lfpr_m / 100,
+    se_f = se_f / 100,
+    se_m = se_m / 100,
+    mmr = ifelse(mmr < 10, 10, mmr),
+    year = 2022) %>%
+  bind_rows(d_2022) %>%
+  arrange(country) 
+```
+
+## Dimension calculations
+
+Health dimension
+
+```{r}
+d2 <- mutate(d2, health = (sqrt((10 / mmr) * (1 / abr)) + 1) / 2)
+```
+
+Empowerment dimension
+
+```{r}
+d2 <- mutate(d2, empowerment = 
+              (sqrt(pr_f * se_f) + sqrt(pr_m * se_m)) / 2)
+```
+
+Labor dimension
+
+```{r}
+d2 <- mutate(d2, labor = (lfpr_f + lfpr_m) / 2)
+```
+
+## Gender-specific calculations
+
+Female index, all dimensions
+
+```{r}
+d2 <- mutate(d2, female = (sqrt((10 / mmr) * (1 / abr)) * 
+                           sqrt(pr_f * se_f) * lfpr_f)^(1/3))
+```
+
+Male index, all dimensions
+
+```{r}
+d2 <- mutate(d2, male = (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3))
+```
+
+Harmonic mean
+
+```{r}
+d2 <- mutate(d2, harmean = ((1/2) * ((1 / female) + (1 / male)))^(-1))
+```
+
+Dimension calculations
+
+```{r}
+d2 <- mutate(d2, dims = (health * empowerment * labor)^(1/3))
+```
+
+## Gender inequality index
+
+Calculating test metric
+
+```{r}
+d2 <- mutate(d2, gii2 = 1 - (harmean / dims))
+```
+
+Checking with observed gii values in UN data
+
+```{r, out.width='100%'}
+d2 <- d2 %>%
+  mutate(gii_diff = gii - gii2)
+
+ggplot(d2, aes(x = gii, y = gii2, color = country)) +
+  geom_point(data = subset(d2, country != "Greenland")) + 
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Comparison of GII and GII2",
+       x = "Original GII",
+       y = "Calculated GII2") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+Setting verified GII values
+
+```{r}
+d2 <- d2 %>%
+  mutate(gii = gii2) %>%  
+  select(-gii2, -gii_diff)
+```
+
+# GII results
+
+GII by country, 2022 cross-section
+
+```{r, out.width='100%'}
+d2 <- d2 %>%
+  mutate(gii_rank = rank(gii))
+
+d2 %>%
+  arrange(gii_rank) %>%  
+  select(country, gii_rank, gii, mmr, abr, se_f, se_m, pr_f, pr_m, lfpr_f, lfpr_m) %>% 
+  knitr::kable(
+    digits = 3,
+    caption = "Gender and Social Indicators by Country",
+    align = c('l', rep('r', ncol(d2) - 1))
+  ) %>%
+  kableExtra::kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = FALSE)
+```
