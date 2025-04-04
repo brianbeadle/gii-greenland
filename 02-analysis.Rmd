@@ -30,7 +30,8 @@ library(purrr)
 library(caret)
 library(kableExtra)
 
-setwd("C:/Users/Beadle/Documents/GitHub/inequality-greenland")
+#setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland") # home
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland") # office
 ```
 
 # Loading raw data
