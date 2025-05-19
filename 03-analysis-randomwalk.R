@@ -23,7 +23,8 @@ library(ggplot2)
 library(viridis)
 
 # Set working drive
-setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland")
+#setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland")
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 ############################################################################
 # Maternal mortality ratio
@@ -388,10 +389,11 @@ ggsave("03-gii-comparison.pdf", plot = plot3, width = 7, height = 4, units = "in
 
 rm(plot3, d2, d4)
 
-#################################################################################
-# Estimating Greenland GII with alternative MMR calculations
-#################################################################################
+################################################
+# Modified code to show dimension measurements in rankings
+################################################
 
+# Keep the dimensions in the data frame instead of removing them after calculation
 # First calculate the invariant components
 d <- d %>%
   mutate(
@@ -405,64 +407,43 @@ mmr_variants <- c("mmr", "mmr_smooth", "mmr_bayes", "mmr_adaptive", "global_mmr"
 for (i in seq_along(mmr_variants)) {
   mmr_col <- mmr_variants[i]
   gii_name <- paste0("gii", ifelse(i == 1, "", i))  # gii1 is just "gii"
+  health_name <- paste0("health", ifelse(i == 1, "", i))
   
   d <- d %>%
     mutate(
-      health = (sqrt((10 / !!sym(mmr_col)) * (1 / abr)) + 1) / 2,
+      !!health_name := (sqrt((10 / !!sym(mmr_col)) * (1 / abr)) + 1) / 2,
       female = (sqrt((10 / !!sym(mmr_col)) * (1 / abr)) * sqrt(pr_f * se_f) * lfpr_f)^(1/3),
       male = (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3),
       harmean = ((1/2) * ((1 / female) + (1 / male)))^(-1),
-      dims = (health * empowerment * labor)^(1/3),
+      dims = (!!sym(health_name) * empowerment * labor)^(1/3),
       !!gii_name := 1 - (harmean / dims)
     ) %>%
-    select(-health, -female, -male, -harmean, -dims)
+    select(-female, -male, -harmean, -dims)  # Keep the health dimensions
 }
 
 ############################################################################################
-# Results
+# Modified Results Section
 ############################################################################################
 
-# Plotting Greenland GII for all MMR variants
-d_long <- d %>%
-  select(year, starts_with("gii")) %>%
-  pivot_longer(
-    cols = -year,
-    names_to = "estimate_type",
-    values_to = "gii_value"
-  )
-
-plot4 <- ggplot(d_long, aes(x = year, y = gii_value, color = estimate_type)) +
-  geom_line(linewidth = 1) +
-  #geom_point(size = 2) +
-  scale_color_brewer(palette = "Set1",
-                     labels = c("Original", "Smoothed", "Bayes", "Adaptive", "Global")) +
-  labs(title = "Greenland GII Estimates by MMR Calculation Method",
-       x = "Year",
-       y = "GII Value",
-       color = "MMR Type") +
-  theme_minimal() +
-  theme(legend.position = "bottom")
-
-print(plot4)
-
-ggsave("03-gii-greenland.pdf", plot = plot4, width = 7, height = 4, units = "in")
-
-################################################
-# Generating country rankings for each MMR variant
+# Extract Greenland data with all GII variants and dimensions for 2022
 if("year" %in% colnames(d)) {
   # Extract Greenland data with all GII variants for 2022
   d <- d %>%
     filter(country == "Greenland", year == 2022) %>%
-    select(country, gii, gii2, gii3, gii4, gii5, 
-           mmr, mmr_smooth, mmr_bayes, mmr_adaptive, global_mmr, 
-           abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
+    select(country, 
+           gii, gii2, gii3, gii4, gii5, 
+           health, health2, health3, health4, health5,
+           empowerment, labor,
+           mmr, mmr_smooth, mmr_bayes, mmr_adaptive, global_mmr)
 } else {
   # If no year column, assume the data is already for 2022
   d <- d %>%
     filter(country == "Greenland") %>%
-    select(country, gii, gii2, gii3, gii4, gii5, 
-           mmr, mmr_smooth, mmr_bayes, mmr_adaptive, global_mmr, 
-           abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
+    select(country, 
+           gii, gii2, gii3, gii4, gii5, 
+           health, health2, health3, health4, health5,
+           empowerment, labor,
+           mmr, mmr_smooth, mmr_bayes, mmr_adaptive, global_mmr)
 }
 
 # Check if 'year' exists in d3
@@ -470,11 +451,13 @@ has_year_column <- "year" %in% colnames(d3)
 
 # Create separate dataframes for each Greenland GII variant to merge with d3
 gii_variants <- c("gii", "gii2", "gii3", "gii4", "gii5")
+health_variants <- c("health", "health2", "health3", "health4", "health5")
 mmr_cols <- c("mmr", "mmr_smooth", "mmr_bayes", "mmr_adaptive", "global_mmr")
 ranking_results <- list()
 
 for (i in seq_along(gii_variants)) {
   variant <- gii_variants[i]
+  health_var <- health_variants[i]
   mmr_label <- mmr_variants[i]
   mmr_col <- mmr_cols[i]
   
@@ -487,48 +470,53 @@ for (i in seq_along(gii_variants)) {
     i == 5 ~ "Global MMR"
   )
   
-  # Select Greenland data for this variant, including indicators
+  # Select Greenland data for this variant, including dimensions
   greenland_variant <- d %>%
-    select(country, !!sym(variant), !!sym(mmr_col), abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m) %>%
+    select(country, 
+           !!sym(variant), 
+           !!sym(health_var), 
+           empowerment, 
+           labor, 
+           !!sym(mmr_col)) %>%
     rename(greenland_gii = !!sym(variant),
+           greenland_health = !!sym(health_var),
            greenland_mmr = !!sym(mmr_col))
+  
+  # First, ensure we have health, empowerment, and labor dimensions in d3
+  # If they don't exist, calculate them
+  if (!"health" %in% colnames(d3)) {
+    d3 <- d3 %>%
+      mutate(health = (sqrt((10 / mmr) * (1 / abr)) + 1) / 2,
+             empowerment = (sqrt(pr_f * se_f) + sqrt(pr_m * se_m)) / 2,
+             labor = (lfpr_f + lfpr_m) / 2)
+  }
   
   # Merge with main dataset, handling the year column if it exists
   if(has_year_column) {
-    # Check if d3 has all the indicator columns we want to include
-    indicator_cols <- intersect(
-      colnames(d3), 
-      c("mmr", "abr", "pr_f", "pr_m", "se_f", "se_m", "lfpr_f", "lfpr_m")
-    )
-    
     merged_data <- d3 %>%
       # Filter for 2022 if year column exists
       filter(year == 2022, country != "Greenland") %>%
-      # Select relevant columns
-      select(country, gii, all_of(indicator_cols)) %>%
+      # Select relevant columns including dimensions
+      select(country, gii, health, empowerment, labor, mmr) %>%
       # Add Greenland with the specific GII variant
       bind_rows(
         greenland_variant %>%
           rename(gii = greenland_gii,
+                 health = greenland_health,
                  mmr = greenland_mmr) %>%
           mutate(variant_source = mmr_label)
       )
   } else {
-    # Check if d3 has all the indicator columns we want to include
-    indicator_cols <- intersect(
-      colnames(d3), 
-      c("mmr", "abr", "pr_f", "pr_m", "se_f", "se_m", "lfpr_f", "lfpr_m")
-    )
-    
     merged_data <- d3 %>%
       # Just filter out Greenland if no year column
       filter(country != "Greenland") %>%
-      # Select relevant columns
-      select(country, gii, all_of(indicator_cols)) %>%
+      # Select relevant columns including dimensions
+      select(country, gii, health, empowerment, labor, mmr) %>%
       # Add Greenland with the specific GII variant
       bind_rows(
         greenland_variant %>%
           rename(gii = greenland_gii,
+                 health = greenland_health,
                  mmr = greenland_mmr) %>%
           mutate(variant_source = mmr_label)
       )
@@ -556,25 +544,23 @@ for (i in seq_along(gii_variants)) {
 # Display results
 # Display the top 10 and bottom 10 countries once (using the first variant)
 cat("\n\n========================================================\n")
-cat("Overall GII Rankings (Top and Bottom Countries)\n")
+cat("Overall GII Rankings with Dimensions (Top and Bottom Countries)\n")
 cat("========================================================\n")
 
 # Get top 10 and bottom 10 countries from the first variant
 top_countries <- ranking_results[[1]]$rankings %>% 
   head(10) %>%
-  select(rank, country, gii, mmr, abr, pr_f, pr_m, 
-         se_f, se_m, lfpr_f, lfpr_m)
+  select(rank, country, gii, health, empowerment, labor, mmr)
 
 bottom_countries <- ranking_results[[1]]$rankings %>% 
   tail(10) %>%
-  select(rank, country, gii, mmr, abr, pr_f, pr_m, 
-         se_f, se_m, lfpr_f, lfpr_m)
+  select(rank, country, gii, health, empowerment, labor, mmr)
 
-# Print overall results with key indicators
-cat("\nTop 10 Countries with Key Indicators:\n")
+# Print overall results with dimensions
+cat("\nTop 10 Countries with Dimensions:\n")
 print(kable(top_countries, digits = 3))
 
-cat("\nBottom 10 Countries with Key Indicators:\n")
+cat("\nBottom 10 Countries with Dimensions:\n")
 print(kable(bottom_countries, digits = 3))
 
 # Now show Greenland's position in each variant with 5 countries above and below
@@ -594,43 +580,42 @@ for (i in seq_along(ranking_results)) {
   
   neighbor_countries <- ranking_results[[i]]$rankings %>% 
     filter(rank >= start_rank, rank <= end_rank) %>%
-    select(rank, country, gii, mmr, abr, pr_f, pr_m, 
-           se_f, se_m, lfpr_f, lfpr_m)
+    select(rank, country, gii, health, empowerment, labor, mmr)
   
   # Highlight Greenland in the results
   cat("\nGreenland (Rank ", greenland_rank, " out of ", total_countries, 
       ") and Neighboring Countries:\n", sep="")
   print(kable(neighbor_countries, digits = 3))
   
-  # Extract Greenland's specific indicators for this variant
-  greenland_indicators <- ranking_results[[i]]$rankings %>%
+  # Extract Greenland's specific dimensions for this variant
+  greenland_dimensions <- ranking_results[[i]]$rankings %>%
     filter(country == "Greenland") %>%
-    select(rank, country, gii, mmr, abr, pr_f, pr_m, 
-           se_f, se_m, lfpr_f, lfpr_m)
+    select(rank, country, gii, health, empowerment, labor, mmr)
   
-  # Display Greenland's detailed indicators
-  cat("\nDetailed Indicators for Greenland using", ranking_results[[i]]$variant_name, ":\n")
+  # Display Greenland's detailed dimensions
+  cat("\nDetailed Dimensions for Greenland using", ranking_results[[i]]$variant_name, ":\n")
   
-  # Create a tidy table of indicators
-  indicators_table <- data.frame(
-    Indicator = c("Maternal Mortality Ratio", "Adolescent Birth Rate", 
-                  "Parliament Representation", "Secondary Education", 
-                  "Labor Force Participation"),
-    Female = c(greenland_indicators$mmr[1], greenland_indicators$abr[1], 
-               greenland_indicators$pr_f[1], greenland_indicators$se_f[1],
-               greenland_indicators$lfpr_f[1]),
-    Male = c("N/A", "N/A", 
-             greenland_indicators$pr_m[1], greenland_indicators$se_m[1],
-             greenland_indicators$lfpr_m[1]),
-    Units = c("deaths per 100,000 live births", "births per 1,000 women ages 15-19",
-              "% seats in parliament", "% with secondary education", 
-              "labor market participation rate")
+  # Create a tidy table of dimensions
+  dimensions_table <- data.frame(
+    Dimension = c("GII", "Health", "Empowerment", "Labor", "MMR"),
+    Value = c(greenland_dimensions$gii[1], 
+              greenland_dimensions$health[1], 
+              greenland_dimensions$empowerment[1], 
+              greenland_dimensions$labor[1],
+              greenland_dimensions$mmr[1]),
+    Description = c(
+      "Gender Inequality Index (lower is better)",
+      "Health dimension (higher is better)",
+      "Empowerment dimension (higher is better)",
+      "Labor dimension (higher is better)",
+      "Maternal Mortality Ratio (deaths per 100,000 live births)"
+    )
   )
   
-  print(kable(indicators_table, digits = 4))
+  print(kable(dimensions_table, digits = 4))
 }
 
-# Create a summary table showing Greenland's rank in each variant with all indicators
+# Create a summary table showing Greenland's rank in each variant with all dimensions
 greenland_summary <- lapply(ranking_results, function(x) {
   d <- x$rankings %>% filter(country == "Greenland")
   
@@ -640,51 +625,94 @@ greenland_summary <- lapply(ranking_results, function(x) {
     Rank = x$greenland_rank,
     Total_Countries = nrow(x$rankings),
     GII = d$gii,
-    MMR = d$mmr,
-    ABR = d$abr,
-    Parliament_F = d$pr_f,
-    SecEducation_F = d$se_f,
-    LaborForce_F = d$lfpr_f
+    Health = d$health,
+    Empowerment = d$empowerment,
+    Labor = d$labor,
+    MMR = d$mmr
   )
 }) %>% bind_rows()
 
 # Calculate percentile for each variant
 greenland_summary$Percentile <- (greenland_summary$Rank / greenland_summary$Total_Countries) * 100
 
-cat("\n\nSummary of Greenland's GII Rankings and Indicators Across Variants:\n")
+cat("\n\nSummary of Greenland's GII Rankings and Dimensions Across Variants:\n")
 print(kable(greenland_summary, digits = 3))
-adsfa
-# Create visualizations
-par(mfrow = c(2, 1), mar = c(6, 4, 4, 2))
 
-# Create barplot of GII values
-barplot(greenland_summary$GII, 
-        names.arg = greenland_summary$Variant,
-        main = "Greenland GII Estimates by MMR Method", 
-        ylab = "GII Value",
-        las = 2,
-        col = "skyblue")
+# Create visualizations using ggplot2
 
-# Create barplot of rankings (as percentiles)
-barplot(greenland_summary$Percentile,
-        names.arg = greenland_summary$Variant,
-        main = "Greenland Ranking Position by MMR Method",
-        ylab = "Percentile (lower is better)",
-        las = 2,
-        col = "salmon")
+# Prepare data for dimension comparison
+dimension_data <- data.frame(
+  Variant = rep(greenland_summary$Variant, 3),
+  Dimension = c(rep("Health", 5), rep("Empowerment", 5), rep("Labor", 5)),
+  Value = c(greenland_summary$Health, 
+            rep(greenland_summary$Empowerment[1], 5), 
+            rep(greenland_summary$Labor[1], 5))
+)
 
-par(mfrow = c(1, 1))
+# 1. GII Values Plot
+plot_gii <- ggplot(greenland_summary, aes(x = Variant, y = GII)) +
+  geom_bar(stat = "identity", fill = "skyblue") +
+  labs(title = "Greenland GII Estimates by MMR Method",
+       x = "MMR Calculation Method",
+       y = "GII Value (lower is better)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        plot.title = element_text(hjust = 0.5))
 
-# Create a scatterplot showing how MMR affects GII
-plot(greenland_summary$MMR, greenland_summary$GII,
-     main = "Effect of MMR on Greenland's GII",
-     xlab = "Maternal Mortality Ratio (MMR)",
-     ylab = "Gender Inequality Index (GII)",
-     pch = 19,
-     col = "blue")
+# 2. Ranking Percentiles Plot
+plot_rank <- ggplot(greenland_summary, aes(x = Variant, y = Percentile)) +
+  geom_bar(stat = "identity", fill = "salmon") +
+  labs(title = "Greenland Ranking Position by MMR Method",
+       x = "MMR Calculation Method",
+       y = "Percentile (lower is better)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        plot.title = element_text(hjust = 0.5))
 
-# Add labels for each point
-text(greenland_summary$MMR, greenland_summary$GII, 
-     labels = greenland_summary$Variant,
-     pos = 4,
-     cex = 0.8)
+# 3. Health Dimension Plot
+plot_health <- ggplot(greenland_summary, aes(x = Variant, y = Health)) +
+  geom_bar(stat = "identity", fill = "lightgreen") +
+  labs(title = "Health Dimension by MMR Method",
+       x = "MMR Calculation Method",
+       y = "Health Dimension Value (higher is better)") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        plot.title = element_text(hjust = 0.5))
+
+# 4. Comparison of Dimensions
+plot_dimensions <- ggplot(dimension_data, aes(x = Dimension, y = Value, fill = Variant)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_viridis_d() +
+  labs(title = "Comparison of Dimensions Across MMR Methods",
+       x = "Dimension",
+       y = "Dimension Value (higher is better)",
+       fill = "MMR Method") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+        legend.position = "bottom")
+
+# 5. MMR vs GII Scatter Plot
+plot_mmr_gii <- ggplot(greenland_summary, aes(x = MMR, y = GII)) +
+  geom_point(size = 3, aes(color = Variant)) +
+  geom_text(aes(label = Variant), vjust = -0.8, hjust = 0.5) +
+  scale_color_viridis_d() +
+  labs(title = "Effect of MMR on Greenland's GII",
+       x = "Maternal Mortality Ratio (MMR)",
+       y = "Gender Inequality Index (GII)") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+        legend.position = "none")
+
+# Print the plots
+print(plot_gii)
+print(plot_rank)
+print(plot_health)
+print(plot_dimensions)
+print(plot_mmr_gii)
+
+# Save the plots
+#ggsave("greenland_gii_values.pdf", plot = plot_gii, width = 8, height = 5, units = "in")
+#ggsave("greenland_ranking.pdf", plot = plot_rank, width = 8, height = 5, units = "in")
+#ggsave("greenland_health_dimension.pdf", plot = plot_health, width = 8, height = 5, units = "in")
+#ggsave("greenland_dimensions_comparison.pdf", plot = plot_dimensions, width = 10, height = 6, units = "in")
+#ggsave("greenland_mmr_gii_relationship.pdf", plot = plot_mmr_gii, width = 8, height = 5, units = "in")
