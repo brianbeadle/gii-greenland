@@ -17,7 +17,7 @@ library(caret)
 library(kableExtra)
 library(mgcv)
 library(brms)
-library(minpack.lm)  # for nlsLM (robust NLS)
+library(minpack.lm) 
 library(pscl)
 library(ggplot2)
 library(viridis)
@@ -26,11 +26,11 @@ library(viridis)
 #setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland")
 setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
-############################################################################
+################################################################################
 # Maternal mortality ratio
 # OLD: https://bank.stat.gl/pxweb/en/Greenland/Greenland__BE__BE99/BEXLD2.px/table/tableViewLayout1/
 # BEXLD2_20250517-005207 - deaths
-###########################################################################
+################################################################################
 
 # Load and clean pregnancy-related deaths (source 1)
 # Load and clean pregnancy-related deaths (source 1)
@@ -51,7 +51,7 @@ rm(preg_deaths1, preg_deaths2)
 # Load and clean live births data
 preg_births <- read.csv("raw/BEXFERT_20250517-010138.csv")
 colnames(preg_births)[colnames(preg_births) == 
-                        "Live.births.by.Greenland.s.administrative.division"] <- "births"
+              "Live.births.by.Greenland.s.administrative.division"] <- "births"
 preg_births <- preg_births %>%
   filter(time > 1982)
 
@@ -64,12 +64,16 @@ mmr <- left_join(preg_deaths, preg_births, by = "time") %>%
   )
 
 # Calculate global MMR reference
-global_mmr <- sum(mmr$deaths, na.rm = TRUE) / sum(mmr$births, na.rm = TRUE) * 100000
+global_mmr <- sum(mmr$deaths, na.rm = TRUE) / 
+  sum(mmr$births, na.rm = TRUE) * 100000
 
 # Plot annual MMR with global average reference line
 plot1 <- ggplot(mmr, aes(x = time, y = mmr)) +
-  geom_line(color = "blue", size = 1) +                         # Solid line for country MMR
-  geom_hline(yintercept = global_mmr, linetype = "dashed", color = "gray", size = 1) +  # Dashed line for global avg
+  geom_line(color = "blue", size = 1) +                        
+  geom_hline(yintercept = global_mmr, 
+             linetype = "dashed", 
+             color = "gray", 
+             size = 1) +  
   labs(
     title = "MMR",
     #subtitle = "Dashed line = a",
@@ -87,19 +91,23 @@ ggsave("03-mmr-raw.pdf", plot = plot1, width = 7, height = 4, units = "in")
 #########################################
 
 # GAM smoothing
-mmr_gam <- gam(mmr ~ s(time, k = 7), data = mmr, weights = births, method = "REML")
+mmr_gam <- gam(mmr ~ s(time, k = 7), 
+               data = mmr, 
+               weights = births, 
+               method = "REML")
+
 mmr$mmr_smooth <- predict(mmr_gam)
 
 # Bayesian model
 bayes_rate_model <- brm(
   bf(deaths ~ s(time, k = 7) + offset(log(births))),
   data = mmr,
-  family = negbinomial(link = "log", link_shape = "log"),  # Log-link for both mean and shape
+  family = negbinomial(link = "log", link_shape = "log"),  
   prior = c(
     prior(normal(-5, 2), class = "Intercept"),
     prior(normal(0, 1), class = "b"),
     prior(exponential(1), class = "sds"),
-    prior(normal(0, 1), class = "shape")  # Constrains dispersion on log scale
+    prior(normal(0, 1), class = "shape") 
   ),
   control = list(adapt_delta = 0.95),
   cores = 4,
@@ -154,7 +162,10 @@ mmr_long <- mmr %>%  # add mmr back here if needed
           mmr_adaptive, global_mmr) %>%
   pivot_longer(cols = -time, names_to = "measure", values_to = "value")
 
-plot2 <- ggplot(mmr_long, aes(x = time, y = value, color = measure, linetype = measure)) +
+plot2 <- ggplot(mmr_long, aes(x = time, 
+                              y = value, 
+                              color = measure, 
+                              linetype = measure)) +
   geom_line(linewidth = 1) +
   scale_linetype_manual(values = c("dashed", rep("solid", 5))) +
   scale_color_viridis_d() +
@@ -172,7 +183,11 @@ plot2 <- ggplot(mmr_long, aes(x = time, y = value, color = measure, linetype = m
 
 print(plot2)
 
-ggsave("03-mmr-comparison.pdf", plot = plot2, width = 7, height = 4, units = "in")
+ggsave("03-mmr-comparison.pdf", 
+       plot = plot2, 
+       width = 7, 
+       height = 4, 
+       units = "in")
 
 # Create new data object for all GII indicators
 d <- mmr[, c("time", "mmr", "mmr_smooth", "mmr_bayes",
@@ -182,7 +197,7 @@ d <- mmr[, c("time", "mmr", "mmr_smooth", "mmr_bayes",
 rm(mmr, mmr_gam, mmr_long, preg_births, 
    preg_deaths, plot1, plot2, bayes_rate_model, posterior_rates)
 
-#################################################################################
+################################################################################
 # Adolescent birth rate
 ################################################################################
 
@@ -193,9 +208,9 @@ teen_births <- teen_births %>%
   select(-mother.s.place.of.birth)
 
 colnames(teen_births)[colnames(teen_births) == 
-                        "mother.s.age"] <- "age"
+                     "mother.s.age"] <- "age"
 colnames(teen_births)[colnames(teen_births) == 
-                        "Live.births.by.Greenland.s.administrative.division"] <- "teen_births"
+          "Live.births.by.Greenland.s.administrative.division"] <- "teen_births"
 
 teen_births <- teen_births %>%
   group_by(time) %>%
@@ -223,9 +238,9 @@ d <- d %>%
 
 rm(teen_births, teen_total)
 
-#############################################################################
+################################################################################
 # Gender share of parliament seats
-############################################################################
+################################################################################
 
 d <- d %>%
   mutate(pr_f = 0.226) %>%
@@ -247,9 +262,9 @@ d <- d %>%
   mutate(pr_f = pr_f * 100) %>%
   mutate(pr_m = pr_m * 100)
 
-############################################################################
+################################################################################
 # Proportion of pop with at least some secondary education
-############################################################################
+################################################################################
 
 # This is easy in GL, as it is mandated for all
 d <- d %>%
@@ -271,7 +286,7 @@ lfpr_new <- lfpr_new %>%
   select(-inventory.variable)
 
 colnames(lfpr_new)[colnames(lfpr_new) == 
-         "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
+    "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
 
 lfpr_new <- lfpr_new %>%
   pivot_wider(names_from = gender, values_from = emprate)
@@ -286,7 +301,7 @@ lfpr_old <- lfpr_old %>%
   select(-inventory.variable)
 
 colnames(lfpr_old)[colnames(lfpr_old) == 
-         "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
+    "Main.employment.and.employment.rate.for.permanent.residents"] <- "emprate"
 
 lfpr_old <- lfpr_old %>%
   pivot_wider(names_from = gender, values_from = emprate)
@@ -318,11 +333,11 @@ d <- d %>%
     mmr = ifelse(mmr < 10, 10, mmr) 
   )
 
-#####################################################################################
-#####################################################################################
+################################################################################
+################################################################################
 # UN data and index estimations
-#####################################################################################
-#####################################################################################
+################################################################################
+################################################################################
 
 # Data merge
 d2 <- read_excel("raw/hdr-data.xlsx")
@@ -421,9 +436,9 @@ for (i in seq_along(mmr_variants)) {
     select(-female, -male, -harmean, -dims)  # Keep the health dimensions
 }
 
-############################################################################################
+################################################################################
 # Modified Results Section
-############################################################################################
+################################################################################
 
 # Extract Greenland data with all GII variants and dimensions for 2022
 if("year" %in% colnames(d)) {
@@ -615,7 +630,7 @@ for (i in seq_along(ranking_results)) {
   print(kable(dimensions_table, digits = 4))
 }
 
-# Create a summary table showing Greenland's rank in each variant with all dimensions
+# Create a summary table showing Greenland's rank in each variant 
 greenland_summary <- lapply(ranking_results, function(x) {
   d <- x$rankings %>% filter(country == "Greenland")
   
@@ -649,7 +664,7 @@ dimension_data <- data.frame(
             rep(greenland_summary$Labor[1], 5))
 )
 
-# 1. GII Values Plot
+# GII Values Plot
 plot_gii <- ggplot(greenland_summary, aes(x = Variant, y = GII)) +
   geom_bar(stat = "identity", fill = "skyblue") +
   labs(title = "Greenland GII Estimates by MMR Method",
@@ -659,60 +674,5 @@ plot_gii <- ggplot(greenland_summary, aes(x = Variant, y = GII)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         plot.title = element_text(hjust = 0.5))
 
-# 2. Ranking Percentiles Plot
-plot_rank <- ggplot(greenland_summary, aes(x = Variant, y = Percentile)) +
-  geom_bar(stat = "identity", fill = "salmon") +
-  labs(title = "Greenland Ranking Position by MMR Method",
-       x = "MMR Calculation Method",
-       y = "Percentile (lower is better)") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        plot.title = element_text(hjust = 0.5))
-
-# 3. Health Dimension Plot
-plot_health <- ggplot(greenland_summary, aes(x = Variant, y = Health)) +
-  geom_bar(stat = "identity", fill = "lightgreen") +
-  labs(title = "Health Dimension by MMR Method",
-       x = "MMR Calculation Method",
-       y = "Health Dimension Value (higher is better)") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        plot.title = element_text(hjust = 0.5))
-
-# 4. Comparison of Dimensions
-plot_dimensions <- ggplot(dimension_data, aes(x = Dimension, y = Value, fill = Variant)) +
-  geom_bar(stat = "identity", position = "dodge") +
-  scale_fill_viridis_d() +
-  labs(title = "Comparison of Dimensions Across MMR Methods",
-       x = "Dimension",
-       y = "Dimension Value (higher is better)",
-       fill = "MMR Method") +
-  theme_minimal() +
-  theme(plot.title = element_text(hjust = 0.5),
-        legend.position = "bottom")
-
-# 5. MMR vs GII Scatter Plot
-plot_mmr_gii <- ggplot(greenland_summary, aes(x = MMR, y = GII)) +
-  geom_point(size = 3, aes(color = Variant)) +
-  geom_text(aes(label = Variant), vjust = -0.8, hjust = 0.5) +
-  scale_color_viridis_d() +
-  labs(title = "Effect of MMR on Greenland's GII",
-       x = "Maternal Mortality Ratio (MMR)",
-       y = "Gender Inequality Index (GII)") +
-  theme_minimal() +
-  theme(plot.title = element_text(hjust = 0.5),
-        legend.position = "none")
-
 # Print the plots
 print(plot_gii)
-print(plot_rank)
-print(plot_health)
-print(plot_dimensions)
-print(plot_mmr_gii)
-
-# Save the plots
-#ggsave("greenland_gii_values.pdf", plot = plot_gii, width = 8, height = 5, units = "in")
-#ggsave("greenland_ranking.pdf", plot = plot_rank, width = 8, height = 5, units = "in")
-#ggsave("greenland_health_dimension.pdf", plot = plot_health, width = 8, height = 5, units = "in")
-#ggsave("greenland_dimensions_comparison.pdf", plot = plot_dimensions, width = 10, height = 6, units = "in")
-#ggsave("greenland_mmr_gii_relationship.pdf", plot = plot_mmr_gii, width = 8, height = 5, units = "in")
