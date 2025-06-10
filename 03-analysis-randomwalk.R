@@ -23,8 +23,8 @@ library(ggplot2)
 library(viridis)
 
 # Set working drive
-#setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland")
-setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
+setwd("C:/Users/Beadle/Documents/GitHub/gii-greenland")
+#setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 ################################################################################
 # Maternal mortality ratio
@@ -69,14 +69,10 @@ global_mmr <- sum(mmr$deaths, na.rm = TRUE) /
 
 # Plot annual MMR with global average reference line
 plot1 <- ggplot(mmr, aes(x = time, y = mmr)) +
-  geom_line(color = "blue", size = 1) +                        
-  geom_hline(yintercept = global_mmr, 
-             linetype = "dashed", 
-             color = "gray", 
-             size = 1) +  
+  geom_line(color = "#555555", size = 1) +                        
   labs(
-    title = "MMR",
-    #subtitle = "Dashed line = a",
+    #title = "MMR",
+    subtitle = paste("Mean MMR, 1983-2023:", round(global_mmr, 2)),
     x = "Year",
     y = "MMR (deaths per 100,000 live births)"
   ) +
@@ -389,8 +385,10 @@ d4 <- d3 %>%
   mutate(gii_diff = gii - gii2)
 
 # Corrected ggplot - using d4 and proper aesthetics
+viridis_color <- viridisLite::viridis(5)[1]
+
 plot3 <- ggplot(d4, aes(x = gii, y = gii2)) +
-  geom_point(color = "blue") + 
+  geom_point(shape = 3, size = 2, color = viridis_color) + 
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red") +
   labs(title = "Comparison of GII from UN and estimated GII",
        x = "UN GII",
