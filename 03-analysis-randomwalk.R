@@ -23,8 +23,8 @@ library(ggplot2)
 library(viridis)
 
 # Set working drive
-setwd("C:/Users/beadl/Documents/Github/gii-greenland")
-#setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
+#setwd("C:/Users/beadl/Documents/Github/gii-greenland")
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 ################################################################################
 # Maternal mortality ratio
