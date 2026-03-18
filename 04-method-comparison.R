@@ -588,7 +588,7 @@ fig_gl <- ggplot() +
     linetype  = "none"
   ) +
   labs(
-    title    = "Maternal mortality in Greenland (2002–2023)",
+    title    = "Maternal mortality in Greenland (1983–2023)",
     subtitle = "All smoothing methods | B-GAM with 80% credible interval",
     x        = "Year",
     y        = "MMR (per 100,000 births)",
