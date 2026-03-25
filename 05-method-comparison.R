@@ -101,9 +101,10 @@ trend_summary <- mmr_country_trends %>%
 
 # ---- Priors inputs (aligned sample) ----
 overall_mean_mmr <- mean(mmr_country_trends$mean_mmr, na.rm = TRUE)
-mean_trend <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
-sd_trend   <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
-mean_ar1   <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
+sd_mmr           <- mean(mmr_country_trends$sd_mmr, na.rm = TRUE)  # ← add this
+mean_trend       <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
+sd_trend         <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
+mean_ar1         <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
 
 # ---- Output ----
 print(trend_summary)
@@ -112,11 +113,12 @@ print(
   mmr_country_trends %>%
     select(country, trend_type, has_shocks, high_autocorr, trend_coef) %>%
     arrange(trend_type, desc(abs(trend_coef))),
-  n = 51
+  n = 62
 )
 
 print(list(
   overall_mean_mmr = overall_mean_mmr,
+  sd_mmr = sd_mmr,
   mean_trend = mean_trend,
   sd_trend = sd_trend,
   mean_ar1 = mean_ar1
@@ -233,6 +235,14 @@ all_results <- sim_data_all %>%
 # 3. APPLY BAYESIAN GAM (with saving/loading)
 ################################################################################
 
+formula <- bf(mmr | se(obs_se, sigma = TRUE) ~ s(year, bs = "tp", k = 10))
+
+prior = c(
+  prior_string(paste0("student_t(3, ", round(overall_mean_mmr, 1), ", ", round(sd_mmr, 1), ")"), class = "Intercept"),
+  prior(normal(0, 20), class = sds),
+  prior_string(paste0("student_t(3, 0, ", round(sd_mmr, 1), ")"), class = "sigma")
+)
+
 bayesian_file <- "05-bayesian_gam_fits.rds"
 
 if (file.exists(bayesian_file)) {
@@ -259,7 +269,7 @@ if (file.exists(bayesian_file)) {
         formula = formula,
         data = data_temp,
         family = gaussian(),
-        prior = prior_spec,
+        prior = prior,
         chains = 2,
         iter = 1000,
         warmup = 500,
@@ -394,73 +404,6 @@ winners <- summary %>%
 print(winners)
 
 ################################################################################
-# 6. CREATE PUBLICATION-QUALITY PLOT
-################################################################################
-
-plot_data <- all_results %>%
-  group_by(year) %>%
-  summarise(
-    true_mmr = mean(true_mmr),
-    across(c(mmr_raw, mmr_ma5, mmr_gam, mmr_bayes_gam),
-           list(lo  = ~quantile(.x, 0.25, na.rm = TRUE),
-                mid = ~mean(.x,           na.rm = TRUE),
-                hi  = ~quantile(.x, 0.75, na.rm = TRUE)),
-           .names = "{.col}_{.fn}"),
-    .groups = "drop"
-  ) %>%
-  pivot_longer(
-    -c(year, true_mmr),
-    names_to      = c("method", "stat"),
-    names_pattern = "mmr_(.+)_(lo|mid|hi)"
-  ) %>%
-  pivot_wider(names_from = stat, values_from = value) %>%
-  mutate(
-    method = recode(method,
-                    raw       = "Observed",
-                    ma5       = "MA-5",
-                    gam       = "GAM",
-                    bayes_gam = "B-GAM"),
-    method = factor(method, levels = c("Observed", "MA-5", "GAM", "B-GAM"))
-  )
-
-true_line <- distinct(plot_data, year, true_mmr)
-
-method_colors <- c("Observed" = "gray50", "MA-5" = "orange",
-                   "GAM"      = "green4", "B-GAM" = "darkblue")
-
-plot_fig <- ggplot(plot_data, aes(x = year, color = method, fill = method)) +
-  geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.15, color = NA) +
-  geom_line(aes(y = mid), linewidth = 0.8) +
-  geom_line(data = true_line, aes(x = year, y = true_mmr),
-            color = "black", linewidth = 1, inherit.aes = FALSE) +
-  scale_color_manual(values = method_colors, name = NULL) +
-  scale_fill_manual(values  = method_colors, name = NULL) +
-  annotate("text", x = 1990, y = true_line$true_mmr[1] + 1.5,
-           label = "True", hjust = 0, size = 3.2, color = "black") +
-  labs(
-    title    = "MMR smoothing methods: distribution across 1,000 simulations",
-    subtitle = "Lines = mean; ribbons = 25th–75th percentile | Greenland scale (800 births/year)",
-    x        = "Year",
-    y        = "MMR (per 100,000 births)",
-    caption  = "True trajectory = high-income country average (1990–2023)"
-  ) +
-  theme_minimal(base_size = 11) +
-  theme(
-    plot.title             = element_text(face = "bold", size = 12),
-    plot.subtitle          = element_text(size = 9, color = "grey40"),
-    plot.caption           = element_text(size = 8, color = "grey50"),
-    legend.position        = "inside",
-    legend.position.inside = c(0.85, 0.75),
-    legend.background      = element_rect(fill = alpha("white", 0.85), color = NA),
-    legend.key.width       = unit(1.2, "cm"),
-    legend.text            = element_text(size = 9),
-    panel.grid.minor       = element_blank()
-  )
-
-print(plot_fig)
-ggsave("fig2.pdf", plot_fig, width = 7, height = 4.5, units = "in")
-
-################################################################################
 # Application to Greenland
 ################################################################################
 
@@ -486,14 +429,10 @@ d_gl_smoothed <- d_gl %>%
 
 # Fit Bayesian GAM
 fit_gl <- brm(
-  formula = bf(mmr | se(obs_se, sigma = TRUE) ~ s(year, bs = "tp", k = 10)),
+  formula = formula,
   data    = d_gl,
   family  = gaussian(),
-  prior   = c(
-    prior(student_t(3, 20, 5.7), class = Intercept),
-    prior(normal(0, 20),         class = sds),
-    prior(student_t(3, 0, 5.7),  class = sigma)
-  ),
+  prior   = prior,
   chains  = 4, iter = 2000, warmup = 1000,
   cores   = 4, refresh = 0, silent = 2,
   control = list(adapt_delta = 0.95)
