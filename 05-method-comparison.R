@@ -1,8 +1,10 @@
 ################################################################################
-# SMOOTHING METHODS COMPARISON FOR SMALL-POPULATION MMR ESTIMATION
-# Application: Gender Inequality Index Construction
+# Project: Methods comparison for small-population MMR estimates
+# Author: Anonymized for peer-review
+# Last update: 27.03.26
 ################################################################################
 
+# Clearing environment and loading packages
 rm(list = ls())
 library(readxl)
 library(dplyr)
@@ -16,9 +18,10 @@ library(future)
 library(furrr)
 library(patchwork)
 
+# Setting working drive
 setwd("C:/Users/beadl/Documents/Github/gii-greenland")
 
-# WHO data (UN member countries)
+# Loading WHO data (UN member countries)
 d <- read.csv("AC597B1_ALL_LATEST.csv") %>%
   mutate(
     year = as.numeric(DIM_TIME), 
@@ -27,6 +30,7 @@ d <- read.csv("AC597B1_ALL_LATEST.csv") %>%
   ) %>%
   select(year, country, mmr)
 
+# Creating an object containing names of all high-income countries
 countries <- c(
   "Andorra","Antigua and Barbuda","Australia","Austria","Bahamas",
   "Bahrain","Barbados","Belgium","Brunei Darussalam","Canada",
@@ -44,13 +48,13 @@ countries <- c(
   "Bulgaria","Costa Rica","Panama","Guyana","Palau","Nauru"
 )
 
-# ---- High-income panel mean ----
+# Creating high-income panel mean
 mmr_high_income <- d %>%
   filter(country %in% countries) %>%
   group_by(year) %>%
   summarise(mean_mmr = mean(mmr, na.rm = TRUE), .groups = "drop")
 
-# ---- Country-level trends ----
+# Creating list of country-level trends over time with 3 categories
 mmr_country_trends <- d %>%
   filter(country %in% countries, !is.na(mmr)) %>%
   arrange(country, year) %>%
@@ -85,7 +89,7 @@ mmr_country_trends <- d %>%
     high_autocorr = ar1_coef > 0.6
   )
 
-# ---- Summary for interpretation ----
+# Generating summary results
 trend_summary <- mmr_country_trends %>%
   summarise(
     total_countries = n(),
@@ -99,14 +103,6 @@ trend_summary <- mmr_country_trends %>%
            .names = "{.col}_pct")
   )
 
-# ---- Priors inputs (aligned sample) ----
-overall_mean_mmr <- mean(mmr_country_trends$mean_mmr, na.rm = TRUE)
-sd_mmr           <- mean(mmr_country_trends$sd_mmr, na.rm = TRUE)  # ← add this
-mean_trend       <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
-sd_trend         <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
-mean_ar1         <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
-
-# ---- Output ----
 print(trend_summary)
 
 print(
@@ -124,17 +120,28 @@ print(list(
   mean_ar1 = mean_ar1
 ))
 
-# ---- Figure ----
+# Creating objects for brms prior inputs
+overall_mean_mmr <- mean(mmr_country_trends$mean_mmr, na.rm = TRUE)
+sd_mmr           <- mean(mmr_country_trends$sd_mmr, na.rm = TRUE)  
+mean_trend       <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
+sd_trend         <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
+mean_ar1         <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
+
+# Creating Figure 1 for paper (country trends over time)
 all_ts <- d %>%
   filter(country %in% countries, !is.na(mmr)) %>%
-  left_join(mmr_country_trends %>% select(country, trend_type), by = "country") %>%
+  left_join(mmr_country_trends %>% 
+              select(country, trend_type), by = "country") %>%
   select(country, year, mmr, trend_type) %>%
   bind_rows(
     mmr_high_income %>%
-      transmute(country = "_mean", year, mmr = mean_mmr, trend_type = "Mean")
+      transmute(country = "_mean", year, 
+                mmr = mean_mmr, 
+                trend_type = "Mean")
   ) %>%
   mutate(trend_type = factor(trend_type,
-                             levels = c("Declining", "Flat", "Increasing", "Mean")))
+                             levels = c("Declining", "Flat", 
+                                        "Increasing", "Mean")))
 
 fig_country_trends <- ggplot(
   all_ts,
@@ -153,7 +160,8 @@ fig_country_trends <- ggplot(
   ) +
   scale_linewidth_manual(values = c(0.35, 0.35, 0.35, 1.4), guide = "none") +
   scale_alpha_manual(values = c(0.35, 0.35, 0.35, 1), guide = "none") +
-  guides(color = guide_legend(override.aes = list(linewidth = 1.1, alpha = 1))) +
+  guides(color = guide_legend(override.aes = list(linewidth = 1.1, 
+                                                  alpha = 1))) +
   labs(
     title    = "Maternal mortality trends, high-income countries (1985–2023)",
     subtitle = "Individual country trajectories; bold line = mean",
@@ -164,6 +172,7 @@ fig_country_trends <- ggplot(
 print(fig_country_trends)
 ggsave("fig1.pdf", fig_country_trends, width = 8, height = 5.5, units = "in")
 
+# Cleaning environment before next section
 rm(all_ts, fig_country_trends, mmr_country_trends)
 
 ################################################################################
@@ -203,7 +212,10 @@ sim_data_all <- tibble(sim_id = 1:1000) %>%
 # 2. APPLY CLASSICAL SMOOTHING METHODS
 ################################################################################
 
-smooth_ma <- function(x, window) rollmean(x, k = window, fill = NA, align = "center")
+smooth_ma <- function(x, window) rollmean(x, 
+                                          k = window, 
+                                          fill = NA, 
+                                          align = "center")
 
 smooth_exp <- function(x) fitted(ets(ts(x), model = "AAN"))
 
@@ -238,9 +250,12 @@ all_results <- sim_data_all %>%
 formula <- bf(mmr | se(obs_se, sigma = TRUE) ~ s(year, bs = "tp", k = 10))
 
 prior = c(
-  prior_string(paste0("student_t(3, ", round(overall_mean_mmr, 1), ", ", round(sd_mmr, 1), ")"), class = "Intercept"),
+  prior_string(paste0("student_t(3, ", 
+                      round(overall_mean_mmr, 1), ", ", 
+                      round(sd_mmr, 1), ")"), class = "Intercept"),
   prior(normal(0, 20), class = sds),
-  prior_string(paste0("student_t(3, 0, ", round(sd_mmr, 1), ")"), class = "sigma")
+  prior_string(paste0("student_t(3, 0, ", 
+                      round(sd_mmr, 1), ")"), class = "sigma")
 )
 
 bayesian_file <- "05-bayesian_gam_fits.rds"
