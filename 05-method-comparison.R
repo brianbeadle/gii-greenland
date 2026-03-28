@@ -66,17 +66,13 @@ mmr_country_trends <- d %>%
     end_mmr     = last(mmr),
     mean_mmr    = mean(mmr),
     sd_mmr      = sd(mmr),
-    
     trend_coef  = coef(lm(mmr ~ year))[2],
     trend_pval  = summary(lm(mmr ~ year))$coefficients[2, 4],
-    
     volatility  = sd(diff(mmr)),
     max_jump    = max(abs(diff(mmr))),
-    
     ar1_coef    = ifelse(n() > 1,
                          cor(mmr[-n()], mmr[-1], use = "complete.obs"),
                          NA_real_),
-    
     .groups     = "drop"
   ) %>%
   mutate(
@@ -103,15 +99,21 @@ trend_summary <- mmr_country_trends %>%
            .names = "{.col}_pct")
   )
 
-print(trend_summary)
+# Creating objects for brms prior inputs
+overall_mean_mmr <- mean(mmr_country_trends$mean_mmr, na.rm = TRUE)
+sd_mmr           <- mean(mmr_country_trends$sd_mmr, na.rm = TRUE)  
+mean_trend       <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
+sd_trend         <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
+mean_ar1         <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
 
+# Printing summaries
+print(trend_summary)
 print(
   mmr_country_trends %>%
     select(country, trend_type, has_shocks, high_autocorr, trend_coef) %>%
     arrange(trend_type, desc(abs(trend_coef))),
   n = 62
 )
-
 print(list(
   overall_mean_mmr = overall_mean_mmr,
   sd_mmr = sd_mmr,
@@ -119,13 +121,6 @@ print(list(
   sd_trend = sd_trend,
   mean_ar1 = mean_ar1
 ))
-
-# Creating objects for brms prior inputs
-overall_mean_mmr <- mean(mmr_country_trends$mean_mmr, na.rm = TRUE)
-sd_mmr           <- mean(mmr_country_trends$sd_mmr, na.rm = TRUE)  
-mean_trend       <- mean(mmr_country_trends$trend_coef, na.rm = TRUE)
-sd_trend         <- sd(mmr_country_trends$trend_coef, na.rm = TRUE)
-mean_ar1         <- mean(mmr_country_trends$ar1_coef, na.rm = TRUE)
 
 # Creating Figure 1 for paper (country trends over time)
 all_ts <- d %>%
@@ -173,10 +168,10 @@ print(fig_country_trends)
 ggsave("fig1.pdf", fig_country_trends, width = 8, height = 5.5, units = "in")
 
 # Cleaning environment before next section
-rm(all_ts, fig_country_trends, mmr_country_trends)
+rm(d, countries, trend_summary, mmr_country_trends, all_ts, fig_country_trends)
 
 ################################################################################
-# 1. GENERATE SIMULATION DATA
+# Simulations
 ################################################################################
 
 set.seed(42)
@@ -203,53 +198,59 @@ simulate_mmr <- function(true_mmr, births, sim_id) {
 
 sim_data_all <- tibble(sim_id = 1:1000) %>%
   rowwise() %>%
-  mutate(data = list(simulate_mmr(true_mmr_realistic, births = 800, sim_id))) %>%
+  mutate(data = list(simulate_mmr(true_mmr_realistic, 
+                                  births = 800, 
+                                  sim_id))) %>%
   ungroup() %>%
   select(data) %>%
   unnest(data)
 
+# Cleaning environment before next section
+rm(mmr_high_income, high_income_mmr, true_mmr_realistic, 
+   simulate_mmr, years, n_years)
+
 ################################################################################
-# 2. APPLY CLASSICAL SMOOTHING METHODS
+# Conventional smoothing methods
 ################################################################################
 
 smooth_ma <- function(x, window) rollmean(x, 
                                           k = window, 
                                           fill = NA, 
                                           align = "center")
-
-smooth_exp <- function(x) fitted(ets(ts(x), model = "AAN"))
-
-smooth_hp <- function(x) hpfilter(x, freq = 6.25)$trend
-
-smooth_gam <- function(x, year) {
+smooth_exp   <- function(x) fitted(ets(ts(x), model = "AAN"))
+smooth_hp    <- function(x) hpfilter(x, freq = 6.25)$trend
+smooth_gam   <- function(x, year) {
   data_temp <- tibble(mmr = x, year = year)
   tryCatch({
     fitted(gam(mmr ~ s(year, k = 10), data = data_temp, method = "REML"))
   }, error = function(e) rep(NA_real_, length(x)))
 }
-
 smooth_loess <- function(x, year) fitted(loess(x ~ year, span = 0.5))
 
 all_results <- sim_data_all %>%
   group_by(sim_id) %>%
   mutate(
-    mmr_raw = observed_mmr,
-    mmr_ma3 = smooth_ma(observed_mmr, 3),
-    mmr_ma5 = smooth_ma(observed_mmr, 5),
-    mmr_exp = smooth_exp(observed_mmr),
-    mmr_hp = smooth_hp(observed_mmr),
-    mmr_gam = smooth_gam(observed_mmr, year),
+    mmr_raw   = observed_mmr,
+    mmr_ma3   = smooth_ma(observed_mmr, 3),
+    mmr_ma5   = smooth_ma(observed_mmr, 5),
+    mmr_exp   = smooth_exp(observed_mmr),
+    mmr_hp    = smooth_hp(observed_mmr),
+    mmr_gam   = smooth_gam(observed_mmr, year),
     mmr_loess = smooth_loess(observed_mmr, year)
   ) %>%
   ungroup()
 
+# Cleaning environment before next section
+rm(sim_data_all)
+
 ################################################################################
-# 3. APPLY BAYESIAN GAM (with saving/loading)
+# Running Bayesian GAM simulations
 ################################################################################
 
 formula <- bf(mmr | se(obs_se, sigma = TRUE) ~ s(year, bs = "tp", k = 10))
 
-prior = c(
+# Setting priors using observed data from high-income countries
+prior <- c(
   prior_string(paste0("student_t(3, ", 
                       round(overall_mean_mmr, 1), ", ", 
                       round(sd_mmr, 1), ")"), class = "Intercept"),
@@ -260,25 +261,14 @@ prior = c(
 
 bayesian_file <- "05-bayesian_gam_fits.rds"
 
-if (file.exists(bayesian_file)) {
-  cat("\n=== LOADING SAVED BAYESIAN GAM RESULTS ===\n")
-  all_results <- readRDS(bayesian_file)
-  cat("Loaded successfully!\n")
+if (file.exists(bayesian_file)) {         # check if .rds file is stored
+  all_results <- readRDS(bayesian_file)   # load if found and skip rerun
   
-} else {
-  cat("\n=== FITTING BAYESIAN GAM ===\n")
-  cat("Setting up parallel processing...\n")
-  
-  # Set up parallel processing - use available workers
-  plan(multisession, workers = 10)
+} else {                                  # set up parallel processing
+  plan(multisession, workers = 10)        # using 10 workers
   
   smooth_bayesian_gam <- function(x, year, se) {
-    data_temp <- tibble(
-      mmr = x,
-      year = year,
-      obs_se = se
-    )
-    
+    data_temp <- tibble(mmr = x, year = year, obs_se = se)
     tryCatch({
       fit <- brm(
         formula = formula,
@@ -292,12 +282,8 @@ if (file.exists(bayesian_file)) {
         refresh = 0,
         silent = 2
       )
-      
       fitted(fit)[, "Estimate"]
-      
-    }, error = function(e) {
-      rep(NA_real_, length(x))
-    })
+    }, error = function(e) rep(NA_real_, length(x)))
   }
   
   bayesian_results <- all_results %>%
@@ -313,7 +299,6 @@ if (file.exists(bayesian_file)) {
     unnest(c(data, bayes_gam)) %>%
     rename(mmr_bayes_gam = bayes_gam)
   
-  # Clean up parallel workers
   plan(sequential)
   
   all_results <- all_results %>%
@@ -323,16 +308,17 @@ if (file.exists(bayesian_file)) {
     )
   
   saveRDS(all_results, bayesian_file)
-  cat("\nBayesian results saved to", bayesian_file, "\n")
+  rm(bayesian_results, smooth_bayesian_gam)
 }
 
+# Cleaning environment before next section
+rm(overall_mean_mmr, sd_mmr, mean_trend, sd_trend, mean_ar1, bayesian_file)
+
 ################################################################################
-# 4. CALCULATE PERFORMANCE METRICS
+# Performance metrics
 ################################################################################
 
-calc_volatility <- function(x) {
-  sd(diff(x), na.rm = TRUE)
-}
+calc_volatility <- function(x) sd(diff(x), na.rm = TRUE)
 
 calc_trend <- function(mmr, year) {
   if(all(is.na(mmr))) return(NA)
@@ -350,10 +336,10 @@ metrics <- all_results %>%
   summarise(
     across(starts_with("mmr_"), 
            list(
-             volatility = ~calc_volatility(.x),
-             max_jump = ~calc_max_jump(.x),
-             mape = ~mean(abs((.x - true_mmr) / true_mmr), na.rm = TRUE) * 100,
-             mae = ~median(abs(.x - true_mmr), na.rm = TRUE),
+             volatility  = ~calc_volatility(.x),
+             max_jump    = ~calc_max_jump(.x),
+             mape        = ~mean(abs((.x - true_mmr) / true_mmr), na.rm = TRUE) * 100,
+             mae         = ~median(abs(.x - true_mmr), na.rm = TRUE),
              trend_error = ~abs(calc_trend(.x, year) - calc_trend(true_mmr, year))
            ),
            .names = "{.fn}_{.col}"),
@@ -371,42 +357,40 @@ metrics_long <- metrics %>%
   )
 
 # Aggregate across replications
-summary <- metrics_long %>%
+perf_summary <- metrics_long %>%
   group_by(metric, method) %>%
   summarise(
     mean = mean(value, na.rm = TRUE),
-    sd = sd(value, na.rm = TRUE),
+    sd   = sd(value, na.rm = TRUE),
     .groups = "drop"
   )
 
+# Cleaning environment before next section
+rm(all_results, metrics, metrics_long,
+   calc_volatility, calc_trend, calc_max_jump)
+
 ################################################################################
-# 5. CREATE FINDINGS TABLES
+# Generating summary tables
 ################################################################################
 
 # Table 1: Performance by metric
-table1 <- summary %>%
+table1 <- perf_summary %>%
   select(metric, method, mean) %>%
   pivot_wider(names_from = method, values_from = mean) %>%
   arrange(metric)
 
-print(table1)
-
 # Table 2: Method rankings
-rankings <- summary %>%
+rankings <- perf_summary %>%
   group_by(metric) %>%
   mutate(rank = rank(mean, na.last = TRUE)) %>%
   ungroup() %>%
   select(method, metric, rank) %>%
   pivot_wider(names_from = metric, values_from = rank) %>%
-  mutate(
-    overall_rank = (2*volatility + max_jump + mape + mae + trend_error) / 6
-  ) %>%
+  mutate(overall_rank = (2*volatility + max_jump + mape + mae + trend_error) / 6) %>%
   arrange(overall_rank)
 
-print(rankings)
-
 # Table 3: Winner count
-winners <- summary %>%
+winners <- perf_summary %>%
   group_by(metric) %>%
   mutate(best = mean == min(mean, na.rm = TRUE)) %>%
   ungroup() %>%
@@ -416,15 +400,18 @@ winners <- summary %>%
   mutate(total = rowSums(across(where(is.numeric)))) %>%
   arrange(desc(total))
 
+print(table1)
+print(rankings)
 print(winners)
+
+# Cleaning environment before next section
+rm(perf_summary, table1, rankings, winners)
 
 ################################################################################
 # Application to Greenland
 ################################################################################
 
-d_gl <- read.csv("greenland-births-deaths.csv")
-
-d_gl <- d_gl %>%
+d_gl <- read.csv("greenland-births-deaths.csv") %>%
   mutate(
     mmr    = (deaths / births) * 100000,
     obs_se = 100000 * sqrt(pmax(deaths, 0.5)) / births
@@ -442,6 +429,8 @@ d_gl_smoothed <- d_gl %>%
     mmr_loess = smooth_loess(mmr, year)
   )
 
+rm(smooth_ma, smooth_exp, smooth_hp, smooth_gam, smooth_loess)
+
 # Fit Bayesian GAM
 fit_gl <- brm(
   formula = formula,
@@ -453,10 +442,14 @@ fit_gl <- brm(
   control = list(adapt_delta = 0.95)
 )
 
+rm(formula, prior)
+
 gl_fitted <- fitted(fit_gl, probs = c(0.1, 0.9)) %>%
   as_tibble() %>%
   bind_cols(d_gl %>% select(year)) %>%
   rename(mmr_bayes_gam = Estimate, lo = Q10, hi = Q90)
+
+rm(fit_gl)
 
 # Combine all methods
 d_gl_all <- d_gl_smoothed %>%
@@ -481,37 +474,22 @@ d_gl_all <- d_gl_smoothed %>%
                                        "GAM", "LOESS", "B-GAM"))
   )
 
+rm(d_gl, d_gl_smoothed)
+
 method_colors <- c(
-  "Observed"     = "gray50",
-  "MA-3"         = "tan",
-  "MA-5"         = "orange",
-  "Exp smoothing"= "coral",
-  "HP filter"    = "purple",
-  "GAM"          = "green4",
-  "LOESS"        = "firebrick",
-  "B-GAM"        = "darkblue"
+  "Observed"      = "gray50", "MA-3"          = "tan",
+  "MA-5"          = "orange", "Exp smoothing" = "coral",
+  "HP filter"     = "purple", "GAM"           = "green4",
+  "LOESS"         = "firebrick", "B-GAM"       = "darkblue"
 )
-
 method_widths <- c(
-  "Observed"      = 0.4,
-  "MA-3"          = 0.6,
-  "MA-5"          = 0.6,
-  "Exp smoothing" = 0.6,
-  "HP filter"     = 0.6,
-  "GAM"           = 0.6,
-  "LOESS"         = 0.6,
-  "B-GAM"         = 1.2
+  "Observed" = 0.4, "MA-3" = 0.6, "MA-5" = 0.6, "Exp smoothing" = 0.6,
+  "HP filter" = 0.6, "GAM" = 0.6, "LOESS" = 0.6, "B-GAM" = 1.2
 )
-
 method_linetypes <- c(
-  "Observed"      = "solid",
-  "MA-3"          = "dashed",
-  "MA-5"          = "dashed",
-  "Exp smoothing" = "dashed",
-  "HP filter"     = "dashed",
-  "GAM"           = "dashed",
-  "LOESS"         = "dashed",
-  "B-GAM"         = "solid"
+  "Observed" = "solid", "MA-3" = "dashed", "MA-5" = "dashed",
+  "Exp smoothing" = "dashed", "HP filter" = "dashed", "GAM" = "dashed",
+  "LOESS" = "dashed", "B-GAM" = "solid"
 )
 
 fig_gl <- ggplot() +
@@ -552,7 +530,8 @@ fig_gl <- ggplot() +
     plot.caption           = element_text(size = 8, color = "grey50"),
     legend.position        = "inside",
     legend.position.inside = c(0.15, 0.72),
-    legend.background      = element_rect(fill = alpha("white", 0.15), color = NA),
+    legend.background      = element_rect(fill = alpha("white", 0.15), 
+                                          color = NA),
     legend.key.width       = unit(1.2, "cm"),
     legend.text            = element_text(size = 9),
     panel.grid.minor       = element_blank()
@@ -560,3 +539,16 @@ fig_gl <- ggplot() +
 
 print(fig_gl)
 ggsave("fig3.pdf", fig_gl, width = 7, height = 4.5, units = "in")
+
+# Viewing as table
+gl_full_table <- d_gl_all %>%
+  select(method, year, value) %>%
+  mutate(value = round(as.numeric(value), 1)) %>%
+  pivot_wider(names_from = method, values_from = value) %>%
+  arrange(year)
+
+print(gl_full_table, n = 50)
+
+################################################################################
+# End
+################################################################################
