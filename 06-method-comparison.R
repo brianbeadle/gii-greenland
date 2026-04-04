@@ -15,9 +15,7 @@ library(mFilter)
 library(forecast)
 library(brms)
 library(patchwork)
-library(furrr)
 library(purrr)
-library(future)
 library(cmdstanr)
 options(brms.backend = "cmdstanr")
 
@@ -212,6 +210,23 @@ sim_data_all <- crossing(
   select(births, data) %>%
   unnest(data)
 
+# Checking for appropriate number of splines (k=.)
+ref_data <- tibble(
+  mmr  = mmr_high_income$mean_mmr,
+  year = 1985:2023
+)
+
+gam_ref3 <- gam(mmr ~ s(year, bs = "tp", k = 10),
+                data = ref_data, method = "REML")
+
+k.check(gam_ref3)
+
+# Visual check
+pdf("fig3.pdf", width = 7, height = 6)
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+gam.check(gam_ref3)
+dev.off()
+
 rm(mmr_high_income, high_income_mmr, true_mmr_realistic,
    simulate_mmr, years, n_years)
 
@@ -260,37 +275,32 @@ brms_prior <- c(
                       round(sd_mmr, 1), ")"), class = "sigma")
 )
 
-plan(multisession, workers = 3)  
-
-# model function (no silent failure)
+# model function 
 smooth_bayesian_gam <- function(x, year, se) {
-  
-  data_temp <- tibble(
-    mmr    = x,
-    year   = year,
-    obs_se = se
-  )
-  
+  data_temp <- tibble(mmr = x, year = year, obs_se = se)
   tryCatch({
-    
     fit <- brm(
       formula = brms_formula,
       data    = data_temp,
       family  = gaussian(),
       prior   = brms_prior,
-      chains  = 1,
-      iter    = 2000,
-      warmup  = 1000,
-      cores   = 1,
-      refresh = 0,
-      silent  = 2
+      chains  = 1, cores   = 1,
+      iter = 2000, warmup = 1000,
+      refresh = 0, silent = 2,
+      control = list(adapt_delta = 0.95)
     )
-    
-    fitted(fit)[, "Estimate"]
-    
+    n_divergent <- sum(nuts_params(fit, pars = "divergent__")$Value)
+    fitted_vals <- fitted(fit, probs = c(0.05, 0.95)) %>%
+      as_tibble() %>%
+      select(mmr_bayes_gam = Estimate, lo90 = Q5, hi90 = Q95)
+    fitted_vals$n_divergent <- n_divergent
+    fitted_vals
   }, error = function(e) {
     message("Model failed: ", e$message)
-    rep(NA_real_, length(x))
+    tibble(mmr_bayes_gam = rep(NA_real_, length(x)),
+           lo90 = rep(NA_real_, length(x)),
+           hi90 = rep(NA_real_, length(x)),
+           n_divergent = NA_integer_)
   })
 }
 
@@ -314,23 +324,21 @@ for (b in birth_groups) {
     group_by(births, sim_id) %>%
     nest() %>%
     mutate(
-      bayes_gam = future_map(
+      bayes_gam = map(
         data,
         ~ smooth_bayesian_gam(
           .x$observed_mmr,
           .x$year,
           .x$obs_se
-        ),
-        .options = furrr_options(seed = TRUE, scheduling = 1)
+        )
       )
     ) %>%
-    unnest(c(data, bayes_gam)) %>%
-    rename(mmr_bayes_gam = bayes_gam)
+    unnest(c(data, bayes_gam))
   
   result_subset <- data_subset %>%
     left_join(
       bayesian_results %>%
-        select(births, sim_id, year, mmr_bayes_gam),
+        select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, n_divergent),
       by = c("births", "sim_id", "year")
     )
   
@@ -340,8 +348,6 @@ for (b in birth_groups) {
   gc()
 }
 
-plan(sequential)
-
 # combine results
 files <- list.files(pattern = "^06-bayes-gam-.*\\.rds$")
 
@@ -350,11 +356,30 @@ bayes_all <- map_dfr(files, readRDS)
 all_results <- all_results %>%
   left_join(
     bayes_all %>%
-      select(births, sim_id, year, mmr_bayes_gam),
+      select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, n_divergent),
     by = c("births", "sim_id", "year")
-  )
+  ) %>%
+  group_by(births, sim_id) %>%
+  mutate(exclude = any(n_divergent > 0, na.rm = TRUE)) %>%
+  ungroup() %>%
+  filter(!exclude)
 
-rm(overall_mean_mmr, sd_mmr, mean_trend, sd_trend, mean_ar1, bayesian_file)
+kept_iterations <- map_dfr(birth_counts, function(b) {
+  readRDS(paste0("06-bayes-gam-", b, ".rds")) %>%
+    group_by(sim_id) %>%
+    summarise(n_divergent = first(n_divergent), .groups = "drop") %>%
+    summarise(
+      births     = b,
+      total      = n(),
+      kept       = sum(n_divergent == 0, na.rm = TRUE),
+      dropped    = sum(n_divergent > 0, na.rm = TRUE),
+      pct_kept   = round(100 * kept / total, 1)
+    )
+})
+
+print(kept_iterations)
+
+rm(overall_mean_mmr, sd_mmr, mean_trend, sd_trend, mean_ar1)
 
 ################################################################################
 # Performance metrics
@@ -400,6 +425,18 @@ perf_summary <- metrics_long %>%
   summarise(
     mean = mean(value, na.rm = TRUE),
     sd   = sd(value, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+coverage <- all_results %>%
+  group_by(births, sim_id) %>%
+  summarise(
+    coverage_90 = mean(true_mmr >= lo90 & true_mmr <= hi90, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  group_by(births) %>%
+  summarise(
+    mean_coverage_90 = mean(coverage_90),
     .groups = "drop"
   )
 
@@ -454,7 +491,7 @@ for (b in birth_counts) {
 }
 
 rm(perf_summary, tables_by_births, rankings_by_births, winners_by_births)
-asdf
+
 ################################################################################
 # Application to Greenland
 ################################################################################
@@ -464,6 +501,11 @@ d_gl <- read.csv("greenland-births-deaths.csv") %>%
     mmr    = (deaths / births) * 100000,
     obs_se = 100000 * sqrt(pmax(deaths, 0.5)) / births
   )
+
+gam_gl <- gam(mmr ~ s(year, bs = "tp", k = 10),
+              data = d_gl, method = "REML")
+
+k.check(gam_gl)
 
 # Apply classical smoothing methods
 d_gl_smoothed <- d_gl %>%
@@ -481,23 +523,27 @@ rm(smooth_ma, smooth_exp, smooth_hp, smooth_gam, smooth_loess)
 
 # Fit Bayesian GAM
 fit_gl <- brm(
-  formula = formula,
+  formula = brms_formula,
   data    = d_gl,
   family  = gaussian(),
-  prior   = prior,
-  chains  = 4, iter = 2000, warmup = 1000,
-  cores   = 4, refresh = 0, silent = 2,
+  prior   = brms_prior,
+  chains  = 4, cores   = 4,
+  iter = 2000, warmup = 1000,
+  refresh = 0, silent = 2,
   control = list(adapt_delta = 0.95)
 )
 
-rm(formula, prior)
+summary(fit_gl)
+fig4 <- plot(fit_gl,
+             combo = c("dens_overlay", "trace"),
+             theme = theme_minimal())
+ggsave("fig4.pdf", plot = gridExtra::arrangeGrob(grobs = fig4), 
+       width = 8, height = 6)
 
 gl_fitted <- fitted(fit_gl, probs = c(0.1, 0.9)) %>%
   as_tibble() %>%
   bind_cols(d_gl %>% select(year)) %>%
   rename(mmr_bayes_gam = Estimate, lo = Q10, hi = Q90)
-
-rm(fit_gl)
 
 # Combine all methods
 d_gl_all <- d_gl_smoothed %>%
@@ -521,6 +567,12 @@ d_gl_all <- d_gl_smoothed %>%
                                        "Exp smoothing", "HP filter",
                                        "GAM", "LOESS", "B-GAM"))
   )
+
+gl_diagnostics <- as.data.frame(rhat(fit_gl)) %>%
+  summarise(max_rhat = max(.), min_ess = min(neff_ratio(fit_gl)))
+
+gl_pp <- pp_check(fit_gl, ndraws = 50)
+ggsave("fig_ppcheck.pdf", gl_pp, width = 6, height = 4)
 
 rm(d_gl, d_gl_smoothed)
 
@@ -586,7 +638,7 @@ fig_gl <- ggplot() +
   )
 
 print(fig_gl)
-ggsave("fig3.pdf", fig_gl, width = 7, height = 4.5, units = "in")
+ggsave("fig2.pdf", fig_gl, width = 7, height = 4.5, units = "in")
 
 # Viewing as table
 gl_full_table <- d_gl_all %>%
