@@ -20,7 +20,8 @@ library(cmdstanr)
 options(brms.backend = "cmdstanr")
 
 # Setting working drive
-setwd("C:/Users/beadl/Documents/Github/gii-greenland")
+#setwd("C:/Users/beadl/Documents/Github/gii-greenland")
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 # Loading WHO data (UN member countries)
 d <- read.csv("AC597B1_ALL_LATEST.csv") %>%
@@ -499,7 +500,7 @@ rm(perf_summary, tables_by_births, rankings_by_births, winners_by_births)
 d_gl <- read.csv("greenland-births-deaths.csv") %>%
   mutate(
     mmr    = (deaths / births) * 100000,
-    obs_se = 100000 * sqrt(pmax(deaths, 0.5)) / births
+    obs_se = 100000 * sqrt(deaths + 3/8) / births
   )
 
 gam_gl <- gam(mmr ~ s(year, bs = "tp", k = 10),
