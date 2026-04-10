@@ -285,23 +285,34 @@ smooth_bayesian_gam <- function(x, year, se) {
       data    = data_temp,
       family  = gaussian(),
       prior   = brms_prior,
-      chains  = 1, cores   = 1,
+      chains  = 2, cores = 2,
       iter = 2000, warmup = 1000,
       refresh = 0, silent = 2,
-      control = list(adapt_delta = 0.95)
+      control = list(adapt_delta = 0.95),
+      file = "brms_gam_model",   # Store fit
+      file_refit = "never"       # Avoids recompiling on every iteration
     )
+    
     n_divergent <- sum(nuts_params(fit, pars = "divergent__")$Value)
+    max_rhat    <- max(rhat(fit), na.rm = TRUE)
+    
     fitted_vals <- fitted(fit, probs = c(0.05, 0.95)) %>%
       as_tibble() %>%
       select(mmr_bayes_gam = Estimate, lo90 = Q5, hi90 = Q95)
+    
     fitted_vals$n_divergent <- n_divergent
+    fitted_vals$max_rhat    <- max_rhat
+    
     fitted_vals
   }, error = function(e) {
     message("Model failed: ", e$message)
-    tibble(mmr_bayes_gam = rep(NA_real_, length(x)),
-           lo90 = rep(NA_real_, length(x)),
-           hi90 = rep(NA_real_, length(x)),
-           n_divergent = NA_integer_)
+    tibble(
+      mmr_bayes_gam = rep(NA_real_, length(x)),
+      lo90 = rep(NA_real_, length(x)),
+      hi90 = rep(NA_real_, length(x)),
+      n_divergent = NA_integer_,
+      max_rhat = NA_real_
+    )
   })
 }
 
@@ -339,7 +350,8 @@ for (b in birth_groups) {
   result_subset <- data_subset %>%
     left_join(
       bayesian_results %>%
-        select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, n_divergent),
+        select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, 
+               n_divergent, max_rhat),
       by = c("births", "sim_id", "year")
     )
   
@@ -357,11 +369,12 @@ bayes_all <- map_dfr(files, readRDS)
 all_results <- all_results %>%
   left_join(
     bayes_all %>%
-      select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, n_divergent),
+      select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, 
+             n_divergent, max_rhat),
     by = c("births", "sim_id", "year")
   ) %>%
   group_by(births, sim_id) %>%
-  mutate(exclude = any(n_divergent > 0, na.rm = TRUE)) %>%
+  mutate(exclude = any(n_divergent > 0 | max_rhat > 1.01, na.rm = TRUE)) %>%
   ungroup() %>%
   filter(!exclude)
 
@@ -379,7 +392,7 @@ kept_iterations <- map_dfr(birth_counts, function(b) {
 })
 
 print(kept_iterations)
-
+sdfs
 rm(overall_mean_mmr, sd_mmr, mean_trend, sd_trend, mean_ar1)
 
 ################################################################################
