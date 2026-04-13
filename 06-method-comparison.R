@@ -177,9 +177,11 @@ rm(d, countries, trend_summary, mmr_country_trends, all_ts, fig_country_trends)
 ################################################################################
 
 set.seed(44)
-years        <- 1985:2023
-n_years      <- length(years)
-birth_counts <- c(200, 400, 600, 800, 1200)
+
+# Creating data objects for simulation inputs
+years        <- 1985:2023                    # Observation period
+n_years      <- length(years)                # Specify years as t
+birth_counts <- c(200, 400, 600, 800, 1200)  # 5 simulated annual birth counts
 
 high_income_mmr    <- mmr_high_income$mean_mmr
 true_mmr_realistic <- high_income_mmr
