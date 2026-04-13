@@ -20,8 +20,8 @@ library(cmdstanr)
 options(brms.backend = "cmdstanr")
 
 # Setting working drive
-#setwd("C:/Users/beadl/Documents/Github/gii-greenland")
-setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
+setwd("C:/Users/beadl/Documents/Github/gii-greenland")
+#setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 # Loading WHO data (UN member countries)
 d <- read.csv("AC597B1_ALL_LATEST.csv") %>%
@@ -235,7 +235,8 @@ rm(mmr_high_income, high_income_mmr, true_mmr_realistic,
 # Conventional smoothing methods
 ################################################################################
 
-smooth_ma    <- function(x, window) rollmean(x, k = window, fill = NA, align = "center")
+smooth_ma    <- function(x, window) rollmean(x, k = window, fill = NA, 
+                                             align = "center")
 smooth_exp   <- function(x) fitted(ets(ts(x), model = "AAN"))
 smooth_hp    <- function(x) hpfilter(x, freq = 6.25)$trend
 smooth_gam   <- function(x, year) {
@@ -276,9 +277,10 @@ brms_prior <- c(
                       round(sd_mmr, 1), ")"), class = "sigma")
 )
 
-# model function 
+# model function
 smooth_bayesian_gam <- function(x, year, se) {
   data_temp <- tibble(mmr = x, year = year, obs_se = se)
+  
   tryCatch({
     fit <- brm(
       formula = brms_formula,
@@ -288,22 +290,27 @@ smooth_bayesian_gam <- function(x, year, se) {
       chains  = 2, cores = 2,
       iter = 2000, warmup = 1000,
       refresh = 0, silent = 2,
-      control = list(adapt_delta = 0.95),
-      file = "brms_gam_model",   # Store fit
-      file_refit = "never"       # Avoids recompiling on every iteration
+      control = list(adapt_delta = 0.95)
     )
     
     n_divergent <- sum(nuts_params(fit, pars = "divergent__")$Value)
     max_rhat    <- max(rhat(fit), na.rm = TRUE)
     
+    draws <- posterior::summarise_draws(fit)
+    ess_bulk_min <- min(draws$ess_bulk, na.rm = TRUE)
+    ess_tail_min <- min(draws$ess_tail, na.rm = TRUE)
+    
     fitted_vals <- fitted(fit, probs = c(0.05, 0.95)) %>%
       as_tibble() %>%
       select(mmr_bayes_gam = Estimate, lo90 = Q5, hi90 = Q95)
     
-    fitted_vals$n_divergent <- n_divergent
-    fitted_vals$max_rhat    <- max_rhat
+    fitted_vals$n_divergent  <- n_divergent
+    fitted_vals$max_rhat     <- max_rhat
+    fitted_vals$ess_bulk_min <- ess_bulk_min
+    fitted_vals$ess_tail_min <- ess_tail_min
     
     fitted_vals
+    
   }, error = function(e) {
     message("Model failed: ", e$message)
     tibble(
@@ -311,10 +318,16 @@ smooth_bayesian_gam <- function(x, year, se) {
       lo90 = rep(NA_real_, length(x)),
       hi90 = rep(NA_real_, length(x)),
       n_divergent = NA_integer_,
-      max_rhat = NA_real_
+      max_rhat = NA_real_,
+      ess_bulk_min = NA_real_,
+      ess_tail_min = NA_real_
     )
   })
 }
+
+################################################################################
+# Run simulations
+################################################################################
 
 birth_groups <- sort(unique(all_results$births))
 
@@ -350,8 +363,10 @@ for (b in birth_groups) {
   result_subset <- data_subset %>%
     left_join(
       bayesian_results %>%
-        select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, 
-               n_divergent, max_rhat),
+        select(births, sim_id, year,
+               mmr_bayes_gam, lo90, hi90,
+               n_divergent, max_rhat,
+               ess_bulk_min, ess_tail_min),
       by = c("births", "sim_id", "year")
     )
   
@@ -361,7 +376,10 @@ for (b in birth_groups) {
   gc()
 }
 
-# combine results
+################################################################################
+# Combine results
+################################################################################
+
 files <- list.files(pattern = "^06-bayes-gam-.*\\.rds$")
 
 bayes_all <- map_dfr(files, readRDS)
@@ -369,36 +387,59 @@ bayes_all <- map_dfr(files, readRDS)
 all_results <- all_results %>%
   left_join(
     bayes_all %>%
-      select(births, sim_id, year, mmr_bayes_gam, lo90, hi90, 
-             n_divergent, max_rhat),
+      select(births, sim_id, year,
+             mmr_bayes_gam, lo90, hi90,
+             n_divergent, max_rhat,
+             ess_bulk_min, ess_tail_min),
     by = c("births", "sim_id", "year")
-  ) %>%
+  )
+
+################################################################################
+# Diagnostic summary table (NEW)
+################################################################################
+
+diagnostics_by_births <- all_results %>%
   group_by(births, sim_id) %>%
-  mutate(exclude = any(n_divergent > 0 | max_rhat > 1.01, na.rm = TRUE)) %>%
-  ungroup() %>%
-  filter(!exclude)
+  summarise(
+    n_divergent   = first(n_divergent),
+    max_rhat      = first(max_rhat),
+    ess_bulk_min  = first(ess_bulk_min),
+    ess_tail_min  = first(ess_tail_min),
+    .groups = "drop"
+  ) %>%
+  group_by(births) %>%
+  summarise(
+    sims              = n(),
+    prop_divergent    = mean(n_divergent > 0, na.rm = TRUE),
+    prop_bad_rhat     = mean(max_rhat > 1.01, na.rm = TRUE),
+    mean_ess_bulk_min = mean(ess_bulk_min, na.rm = TRUE),
+    mean_ess_tail_min = mean(ess_tail_min, na.rm = TRUE),
+    min_ess_bulk_min  = min(ess_bulk_min, na.rm = TRUE),
+    .groups = "drop"
+  )
 
-kept_iterations <- map_dfr(birth_counts, function(b) {
-  readRDS(paste0("06-bayes-gam-", b, ".rds")) %>%
-    group_by(sim_id) %>%
-    summarise(n_divergent = first(n_divergent), .groups = "drop") %>%
-    summarise(
-      births     = b,
-      total      = n(),
-      kept       = sum(n_divergent == 0, na.rm = TRUE),
-      dropped    = sum(n_divergent > 0, na.rm = TRUE),
-      pct_kept   = round(100 * kept / total, 1)
-    )
-})
+print(diagnostics_by_births, width = Inf)
 
-print(kept_iterations)
-sdfs
 rm(overall_mean_mmr, sd_mmr, mean_trend, sd_trend, mean_ar1)
 
 ################################################################################
 # Performance metrics
 ################################################################################
 
+# Filter out bad simulations
+all_results <- all_results %>%
+  group_by(births, sim_id) %>%
+  mutate(exclude = any(n_divergent > 0 | max_rhat > 1.01, na.rm = TRUE)) %>%
+  ungroup() %>%
+  filter(!exclude)
+
+# Save simulation counts separately
+n_sims_by_births <- all_results %>%
+  group_by(births) %>%
+  summarise(n_sims = n_distinct(sim_id))
+
+print(n_sims_by_births)
+asdf
 calc_volatility <- function(x) sd(diff(x), na.rm = TRUE)
 calc_trend <- function(mmr, year) {
   if(all(is.na(mmr))) return(NA)
