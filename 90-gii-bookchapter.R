@@ -23,7 +23,7 @@ library(posterior)
 options(brms.backend = "cmdstanr")
 
 # Set working drive
-setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
+setwd("C:/Users/beadl/Documents/GitHub/gii-greenland")
 
 ################################################################################
 # Indicator estimations, health dimension
@@ -251,23 +251,48 @@ ggplot(d_un, aes(x = gii, y = gii2, color = country)) +
 # GII estimations, time series for Greenland
 ################################################################################
 
+calc_gii <- function(mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m) {
+  mmr    <- ifelse(mmr < 10, 10, mmr)
+  pr_f   <- pr_f   / 100
+  pr_m   <- pr_m   / 100
+  se_f   <- se_f   / 100
+  se_m   <- se_m   / 100
+  lfpr_f <- lfpr_f / 100
+  lfpr_m <- lfpr_m / 100
+  health      <- (sqrt((10 / mmr) * (1 / abr)) + 1) / 2
+  empowerment <- (sqrt(pr_f * se_f) + sqrt(pr_m * se_m)) / 2
+  labor       <- (lfpr_f + lfpr_m) / 2
+  female      <- (sqrt((10 / mmr) * (1 / abr)) * sqrt(pr_f * se_f) * lfpr_f)^(1/3)
+  male        <- (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3)
+  harmean     <- ((1/2) * ((1/female) + (1/male)))^(-1)
+  dims        <- (health * empowerment * labor)^(1/3)
+  1 - (harmean / dims)
+}
+
 d_gii <- d_gii %>%
   mutate(
-    mmr_floor = ifelse(mmr < 10, 10, mmr),
-    health      = (sqrt((10 / mmr_floor) * (1 / abr)) + 1) / 2,
-    empowerment = (sqrt((pr_f / 100) * (se_f / 100)) + 
-                     sqrt((pr_m / 100) * (se_m / 100))) / 2,
-    labor       = (lfpr_f / 100 + lfpr_m / 100) / 2,
-    female      = (sqrt((10 / mmr_floor) * (1 / abr)) * 
-                     sqrt((pr_f / 100) * (se_f / 100)) * 
-                     (lfpr_f / 100))^(1/3),
-    male        = (1 * sqrt((pr_m / 100) * (se_m / 100)) * 
-                     (lfpr_m / 100))^(1/3),
-    harmean     = ((1/2) * ((1 / female) + (1 / male)))^(-1),
-    dims        = (health * empowerment * labor)^(1/3),
-    gii         = 1 - (harmean / dims)
-  ) %>%
-  select(-mmr_floor)
+    gii    = calc_gii(mmr,      abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m),
+    gii_lo = calc_gii(mmr_hi80, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m),
+    gii_hi = calc_gii(mmr_lo80, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
+  )
+
+#d_gii <- d_gii %>%
+#  mutate(
+#    mmr_floor = ifelse(mmr < 10, 10, mmr),
+#    health      = (sqrt((10 / mmr_floor) * (1 / abr)) + 1) / 2,
+#    empowerment = (sqrt((pr_f / 100) * (se_f / 100)) + 
+#                     sqrt((pr_m / 100) * (se_m / 100))) / 2,
+#    labor       = (lfpr_f / 100 + lfpr_m / 100) / 2,
+#    female      = (sqrt((10 / mmr_floor) * (1 / abr)) * 
+#                     sqrt((pr_f / 100) * (se_f / 100)) * 
+#                     (lfpr_f / 100))^(1/3),
+#    male        = (1 * sqrt((pr_m / 100) * (se_m / 100)) * 
+#                     (lfpr_m / 100))^(1/3),
+#    harmean     = ((1/2) * ((1 / female) + (1 / male)))^(-1),
+#    dims        = (health * empowerment * labor)^(1/3),
+#    gii         = 1 - (harmean / dims)
+#  ) %>%
+#  select(-mmr_floor)
 
 ################################################################################
 # Plots and country comparisons
@@ -278,18 +303,10 @@ hdr_data <- read_excel("raw/hdr-data.xlsx") %>%
   mutate(year = as.numeric(year), gii = as.numeric(value)) %>%
   select(country, year, gii)
 
-# Identify countries closest to Greenland's 2022 GII
-gl_2022 <- d_gii$gii[d_gii$year == 2022]
-
-close_countries <- hdr_data %>%
-  filter(year == 2022) %>%
-  mutate(diff = abs(gii - gl_2022)) %>%
-  arrange(diff) %>%
-  slice(1:4) %>%
-  pull(country)
-
-nordic <- c("Denmark", "Norway", "Sweden", "Finland", "Iceland")
-label_countries <- unique(c(close_countries, nordic))
+label_countries <- c(
+  "Canada", "United States", "Russian Federation",
+  "Denmark", "Norway", "Sweden", "Finland", "Iceland"
+)
 
 ggplot() +
   geom_line(
@@ -302,29 +319,35 @@ ggplot() +
     aes(x = year, y = gii, color = country),
     linewidth = 0.8
   ) +
+  geom_ribbon(
+    data = d_gii,
+    aes(x = year, ymin = gii_lo, ymax = gii_hi),
+    fill = "darkblue", alpha = 0.15
+  ) +
   geom_line(
-    data = d_gii %>% select(year, gii),
+    data = d_gii,
     aes(x = year, y = gii),
     color = "darkblue", linewidth = 1.2
   ) +
   geom_text_repel(
     data = bind_rows(
-      hdr_data %>% filter(country %in% label_countries, year == 2023),
-      d_gii %>% filter(year == 2023) %>% mutate(country = "Greenland")
+      hdr_data %>% filter(year == 2008, country %in% label_countries),
+      d_gii %>% filter(year == 2008) %>% mutate(country = "Greenland")
     ),
     aes(x = year, y = gii, label = country, color = country),
-    hjust = -0.1, size = 3,
+    hjust = 1.1, size = 3,
     direction = "y",
-    nudge_x = 0.5,
+    nudge_x = -0.5,
     segment.size = 0.3,
     segment.color = "grey50",
     box.padding = 0.3
   ) +
-  scale_x_continuous(expand = expansion(mult = c(0.02, 0.18))) +
+  scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
   labs(
     title    = "Gender Inequality Index, Greenland and all countries (2008–2023)",
-    subtitle = "Highlighted: Nordic countries and countries closest to Greenland (2022)",
-    x = "Year", y = "GII"
+    subtitle = "Highlighted: Circumpolar north countries",
+    x        = "Year", y = "GII",
+    caption  = "Shaded band reflects 80% credible interval from Bayesian MMR estimate"
   ) +
   theme_minimal() +
   theme(legend.position = "none")
