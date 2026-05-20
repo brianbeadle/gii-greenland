@@ -16,6 +16,7 @@ library(purrr)
 library(caret)
 library(kableExtra)
 library(mgcv)
+library(patchwork)
 library(ggrepel)
 library(brms)
 library(cmdstanr)
@@ -23,7 +24,7 @@ library(posterior)
 options(brms.backend = "cmdstanr")
 
 # Set working drive
-setwd("C:/Users/beadl/Documents/GitHub/gii-greenland")
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 ################################################################################
 # Indicator estimations, health dimension
@@ -295,7 +296,7 @@ d_gii <- d_gii %>%
 #  select(-mmr_floor)
 
 ################################################################################
-# Plots and country comparisons
+# Main GII plot
 ################################################################################
 
 hdr_data <- read_excel("raw/hdr-data.xlsx") %>%
@@ -344,10 +345,102 @@ ggplot() +
   ) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
   labs(
-    title    = "Gender Inequality Index, Greenland and all countries (2008–2023)",
+    title    = "Gender Inequality Index, Greenland and all countries (2008-2023)",
     subtitle = "Highlighted: Circumpolar north countries",
     x        = "Year", y = "GII",
     caption  = "Shaded band reflects 80% credible interval from Bayesian MMR estimate"
   ) +
   theme_minimal() +
   theme(legend.position = "none")
+
+################################################################################
+# Indicator comparison setup (circumpolar benchmark framing)
+################################################################################
+
+hdr_indicators <- read_excel("raw/hdr-data.xlsx") %>%
+  mutate(year = as.numeric(year), value = as.numeric(value)) %>%
+  filter(year >= 2008, year <= 2023) %>%
+  select(country, indicatorCode, year, value)
+
+gl_long <- d_gii %>%
+  select(year, abr, mmr, se_f, se_m, pr_f, pr_m, lfpr_f, lfpr_m) %>%
+  pivot_longer(-year, names_to = "indicatorCode", values_to = "value") %>%
+  mutate(country = "Greenland")
+
+all_indicators <- bind_rows(hdr_indicators, gl_long)
+
+# Circumpolar / Arctic-relevant comparison set (stable, theory-driven)
+benchmark_countries <- c(
+  "Greenland",
+  "Denmark",
+  "Norway",
+  "Sweden",
+  "Finland",
+  "Iceland",
+  "Canada",
+  "Russian Federation"
+)
+
+################################################################################
+# Unified indicator plotting function (circumpolar framing)
+################################################################################
+
+plot_indicator <- function(code, title, ylab = NULL) {
+  
+  df <- all_indicators %>%
+    filter(indicatorCode == code, country %in% benchmark_countries)
+  
+  ggplot() +
+    
+    # context countries (circumpolar comparison set)
+    geom_line(
+      data = df %>% filter(country != "Greenland"),
+      aes(year, value, group = country),
+      color = "grey75",
+      linewidth = 0.6,
+      alpha = 0.7
+    ) +
+    
+    # Greenland as focal trajectory
+    geom_line(
+      data = df %>% filter(country == "Greenland"),
+      aes(year, value),
+      color = "darkblue",
+      linewidth = 1.3
+    ) +
+    
+    # endpoint labels (keeps plots readable)
+    geom_text_repel(
+      data = df %>%
+        group_by(country) %>%
+        filter(year == max(year)),
+      aes(year, value, label = country),
+      size = 3,
+      direction = "y",
+      segment.color = "grey60",
+      show.legend = FALSE
+    ) +
+    
+    labs(
+      title = title,
+      x = "Year",
+      y = ylab
+    ) +
+    
+    scale_x_continuous(expand = expansion(mult = c(0.05, 0.1))) +
+    theme_minimal() +
+    theme(legend.position = "none")
+}
+
+################################################################################
+# Indicator plots (aligned with discussion: masking + gender asymmetries)
+################################################################################
+
+plot_indicator("abr",   "Adolescent birth rate", "per 1,000 (15–19)")
+plot_indicator("mmr",   "Maternal mortality ratio", "per 100,000 live births")
+
+plot_indicator("se_f",  "Secondary education (female)", "%")
+plot_indicator("se_m",  "Secondary education (male)", "%")
+
+plot_indicator("pr_f",  "Parliamentary representation (female)", "%")
+plot_indicator("lfpr_f","Labour force participation (female)", "%")
