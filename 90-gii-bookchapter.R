@@ -277,23 +277,19 @@ d_gii <- d_gii %>%
     gii_hi = calc_gii(mmr_lo80, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
   )
 
-#d_gii <- d_gii %>%
-#  mutate(
-#    mmr_floor = ifelse(mmr < 10, 10, mmr),
-#    health      = (sqrt((10 / mmr_floor) * (1 / abr)) + 1) / 2,
-#    empowerment = (sqrt((pr_f / 100) * (se_f / 100)) + 
-#                     sqrt((pr_m / 100) * (se_m / 100))) / 2,
-#    labor       = (lfpr_f / 100 + lfpr_m / 100) / 2,
-#    female      = (sqrt((10 / mmr_floor) * (1 / abr)) * 
-#                     sqrt((pr_f / 100) * (se_f / 100)) * 
-#                     (lfpr_f / 100))^(1/3),
-#    male        = (1 * sqrt((pr_m / 100) * (se_m / 100)) * 
-#                     (lfpr_m / 100))^(1/3),
-#    harmean     = ((1/2) * ((1 / female) + (1 / male)))^(-1),
-#    dims        = (health * empowerment * labor)^(1/3),
-#    gii         = 1 - (harmean / dims)
-#  ) %>%
-#  select(-mmr_floor)
+################################################################################
+# Shared color palette (consistent across GII plot and indicator plots)
+################################################################################
+
+label_countries <- c(
+  "Canada", "United States", "Russian Federation",
+  "Denmark", "Norway", "Sweden", "Finland", "Iceland"
+)
+
+country_colors <- setNames(
+  c(scales::hue_pal()(length(label_countries)), "darkblue"),
+  c(label_countries, "Greenland")
+)
 
 ################################################################################
 # Main GII plot
@@ -304,12 +300,7 @@ hdr_data <- read_excel("raw/hdr-data.xlsx") %>%
   mutate(year = as.numeric(year), gii = as.numeric(value)) %>%
   select(country, year, gii)
 
-label_countries <- c(
-  "Canada", "United States", "Russian Federation",
-  "Denmark", "Norway", "Sweden", "Finland", "Iceland"
-)
-
-ggplot() +
+plot_gii <- ggplot() +
   geom_line(
     data = hdr_data,
     aes(x = year, y = gii, group = country),
@@ -343,6 +334,7 @@ ggplot() +
     segment.color = "grey50",
     box.padding = 0.3
   ) +
+  scale_color_manual(values = country_colors) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
   labs(
     title    = "Gender Inequality Index, Greenland and all countries (2008-2023)",
@@ -352,6 +344,8 @@ ggplot() +
   ) +
   theme_minimal() +
   theme(legend.position = "none")
+
+ggsave("fig1.pdf", plot = plot_gii, width = 7, height = 4, units = "in")
 
 ################################################################################
 # Indicator comparison setup (circumpolar benchmark framing)
@@ -369,65 +363,59 @@ gl_long <- d_gii %>%
 
 all_indicators <- bind_rows(hdr_indicators, gl_long)
 
-# Circumpolar / Arctic-relevant comparison set (stable, theory-driven)
-benchmark_countries <- c(
-  "Greenland",
-  "Denmark",
-  "Norway",
-  "Sweden",
-  "Finland",
-  "Iceland",
-  "Canada",
-  "Russian Federation"
-)
-
 ################################################################################
 # Unified indicator plotting function (circumpolar framing)
 ################################################################################
 
-plot_indicator <- function(code, title, ylab = NULL) {
+plot_indicator <- function(code, title, ylab = NULL, ribbon_data = NULL) {
   
   df <- all_indicators %>%
-    filter(indicatorCode == code, country %in% benchmark_countries)
+    filter(indicatorCode == code, country %in% c(label_countries, "Greenland"))
   
   ggplot() +
     
-    # context countries (circumpolar comparison set)
     geom_line(
       data = df %>% filter(country != "Greenland"),
-      aes(year, value, group = country),
-      color = "grey75",
-      linewidth = 0.6,
+      aes(year, value, group = country, color = country),
+      linewidth = 0.8,
       alpha = 0.7
     ) +
     
-    # Greenland as focal trajectory
+    {if (!is.null(ribbon_data))
+      geom_ribbon(
+        data = ribbon_data,
+        aes(x = year, ymin = lo, ymax = hi),
+        fill = "darkblue", alpha = 0.15,
+        inherit.aes = FALSE
+      )
+    } +
+    
     geom_line(
       data = df %>% filter(country == "Greenland"),
       aes(year, value),
       color = "darkblue",
-      linewidth = 1.3
+      linewidth = 1.2
     ) +
     
-    # endpoint labels (keeps plots readable)
     geom_text_repel(
       data = df %>%
         group_by(country) %>%
-        filter(year == max(year)),
-      aes(year, value, label = country),
-      size = 3,
-      direction = "y",
-      segment.color = "grey60",
-      show.legend = FALSE
+        filter(year == min(year)),
+      aes(year, value, label = country, color = country),
+      hjust         = 1.1,
+      size          = 3,
+      direction     = "y",
+      nudge_x       = -0.5,
+      segment.size  = 0.3,
+      segment.color = "grey50",
+      box.padding   = 0.3,
+      show.legend   = FALSE
     ) +
     
-    labs(
-      title = title,
-      x = "Year",
-      y = ylab
-    ) +
+    scale_color_manual(values = country_colors) +
+    scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
     
-    scale_x_continuous(expand = expansion(mult = c(0.05, 0.1))) +
+    labs(title = title, x = "Year", y = ylab) +
     theme_minimal() +
     theme(legend.position = "none")
 }
@@ -436,11 +424,24 @@ plot_indicator <- function(code, title, ylab = NULL) {
 # Indicator plots (aligned with discussion: masking + gender asymmetries)
 ################################################################################
 
-plot_indicator("abr",   "Adolescent birth rate", "per 1,000 (15–19)")
-plot_indicator("mmr",   "Maternal mortality ratio", "per 100,000 live births")
+plots <- list(
+  fig2 = plot_indicator("abr", "Adolescent birth rate", "per 1,000 (15–19)"),
+  fig3 = plot_indicator(
+    "mmr", "Maternal mortality ratio", "per 100,000 live births",
+    ribbon_data = d_gii %>%
+      filter(year > 2007, year < 2024) %>%
+      transmute(year, lo = mmr_lo80, hi = mmr_hi80)
+  ),
+  fig4 = plot_indicator("se_f",   "Secondary education (female)", "%"),
+  fig5 = plot_indicator("se_m",   "Secondary education (male)",   "%"),
+  fig6 = plot_indicator("pr_f",   "Parliamentary representation (female)", "%"),
+  fig7 = plot_indicator("lfpr_f", "Labour force participation (female)",   "%")
+)
 
-plot_indicator("se_f",  "Secondary education (female)", "%")
-plot_indicator("se_m",  "Secondary education (male)", "%")
-
-plot_indicator("pr_f",  "Parliamentary representation (female)", "%")
-plot_indicator("lfpr_f","Labour force participation (female)", "%")
+for (name in names(plots)) {
+  ggsave(
+    filename = paste0(name, ".pdf"),
+    plot     = plots[[name]],
+    width    = 7, height = 4, units = "in"
+  )
+}
