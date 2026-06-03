@@ -182,7 +182,6 @@ rm(d_emp_old, d_emp_new)
 # GII estimations, cross-sectional validation of aggregation methods
 ################################################################################
 
-# Merge all variables into single data object
 d_gii <- d_health %>%
   left_join(d_empowerment, by = "year") %>%
   left_join(d_labor, by = "year")
@@ -221,24 +220,22 @@ d_un <- read_excel("raw/hdr-data-all-2022.xlsx") %>%
   bind_rows(d_2022) %>%
   arrange(country)
 
-# Compute GII on validation data
 d_un <- d_un %>%
   mutate(
-    mmr    = ifelse(mmr < 10, 10, mmr),
-    health = (sqrt((10 / mmr) * (1 / abr)) + 1) / 2,
+    mmr         = ifelse(mmr < 10, 10, mmr),
+    health      = (sqrt((10 / mmr) * (1 / abr)) + 1) / 2,
     empowerment = (sqrt(pr_f * se_f) + sqrt(pr_m * se_m)) / 2,
-    labor  = (lfpr_f + lfpr_m) / 2,
-    female = (sqrt((10 / mmr) * (1 / abr)) * sqrt(pr_f * se_f) * lfpr_f)^(1/3),
-    male   = (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3),
-    harmean = ((1/2) * ((1/female) + (1/male)))^(-1),
-    dims   = (health * empowerment * labor)^(1/3),
-    gii2   = 1 - (harmean / dims),
-    gii_diff = gii - gii2
+    labor       = (lfpr_f + lfpr_m) / 2,
+    female      = (sqrt((10 / mmr) * (1 / abr)) * sqrt(pr_f * se_f) * lfpr_f)^(1/3),
+    male        = (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3),
+    harmean     = ((1/2) * ((1/female) + (1/male)))^(-1),
+    dims        = (health * empowerment * labor)^(1/3),
+    gii2        = 1 - (harmean / dims),
+    gii_diff    = gii - gii2
   )
 
-# Validation plot
 ggplot(d_un, aes(x = gii, y = gii2, color = country)) +
-  geom_point(data = subset(d_un, country != "Greenland"), 
+  geom_point(data = subset(d_un, country != "Greenland"),
              size = 4, shape = 21, color = "black") +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red") +
   labs(title = "Comparison of GII and GII2 (2022 cross-section)",
@@ -246,7 +243,7 @@ ggplot(d_un, aes(x = gii, y = gii2, color = country)) +
   theme_minimal() +
   theme(legend.position = "none")
 
-#rm(d_un, d_2022)
+rm(d_un, d_2022)
 
 ################################################################################
 # GII estimations, time series for Greenland
@@ -267,18 +264,35 @@ calc_gii <- function(mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m) {
   male        <- (1 * sqrt(pr_m * se_m) * lfpr_m)^(1/3)
   harmean     <- ((1/2) * ((1/female) + (1/male)))^(-1)
   dims        <- (health * empowerment * labor)^(1/3)
-  1 - (harmean / dims)
+  tibble(
+    gii         = 1 - (harmean / dims),
+    health      = health,
+    empowerment = empowerment,
+    labor       = labor
+  )
 }
 
-d_gii <- d_gii %>%
-  mutate(
-    gii    = calc_gii(mmr,      abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m),
-    gii_lo = calc_gii(mmr_hi80, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m),
-    gii_hi = calc_gii(mmr_lo80, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
-  )
+central <- calc_gii(d_gii$mmr,      d_gii$abr, d_gii$pr_f, d_gii$pr_m,
+                    d_gii$se_f, d_gii$se_m, d_gii$lfpr_f, d_gii$lfpr_m)
+lo      <- calc_gii(d_gii$mmr_hi80, d_gii$abr, d_gii$pr_f, d_gii$pr_m,
+                    d_gii$se_f, d_gii$se_m, d_gii$lfpr_f, d_gii$lfpr_m)
+hi      <- calc_gii(d_gii$mmr_lo80, d_gii$abr, d_gii$pr_f, d_gii$pr_m,
+                    d_gii$se_f, d_gii$se_m, d_gii$lfpr_f, d_gii$lfpr_m)
+
+bind_rows(
+  d_gii %>% transmute(country = "Greenland", year, value = gii,
+                      lo = gii_lo, hi = gii_hi),
+  hdr_data %>% filter(country %in% label_countries) %>%
+    rename(value = gii)
+) %>%
+  mutate(across(where(is.numeric), ~ round(., 3))) %>%
+  arrange(year, country) %>%
+  print(n = Inf)
+
+rm(central, lo, hi)
 
 ################################################################################
-# Shared color palette (consistent across GII plot and indicator plots)
+# Shared color palette (consistent across all plots)
 ################################################################################
 
 label_countries <- c(
@@ -302,11 +316,6 @@ hdr_data <- read_excel("raw/hdr-data.xlsx") %>%
 
 plot_gii <- ggplot() +
   geom_line(
-    data = hdr_data,
-    aes(x = year, y = gii, group = country),
-    color = "grey85", linewidth = 0.3, alpha = 0.5
-  ) +
-  geom_line(
     data = hdr_data %>% filter(country %in% label_countries),
     aes(x = year, y = gii, color = country),
     linewidth = 0.8
@@ -327,28 +336,33 @@ plot_gii <- ggplot() +
       d_gii %>% filter(year == 2008) %>% mutate(country = "Greenland")
     ),
     aes(x = year, y = gii, label = country, color = country),
-    hjust = 1.1, size = 3,
-    direction = "y",
-    nudge_x = -0.5,
-    segment.size = 0.3,
+    hjust         = 1.1,
+    size          = 3,
+    direction     = "y",
+    nudge_x       = -0.5,
+    segment.size  = 0.3,
     segment.color = "grey50",
-    box.padding = 0.3
+    box.padding   = 0.3
   ) +
   scale_color_manual(values = country_colors) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
   labs(
-    title    = "Gender Inequality Index, Greenland and all countries (2008-2023)",
-    subtitle = "Highlighted: Circumpolar north countries",
-    x        = "Year", y = "GII",
-    caption  = "Shaded band reflects 80% credible interval from Bayesian MMR estimate"
+    title    = "Gender Inequality Index, circumpolar north countries (2008-2023)",
+    subtitle = "Shaded band reflects 80% credible interval from Bayesian MMR estimate",
+    x        = "Year", y = "GII"
   ) +
   theme_minimal() +
   theme(legend.position = "none")
 
 ggsave("fig1.pdf", plot = plot_gii, width = 7, height = 4, units = "in")
 
+d_gii %>%
+  select(year, gii, gii_lo, gii_hi) %>%
+  mutate(across(where(is.numeric), ~ round(., 3))) %>%
+  print(n = Inf)
+
 ################################################################################
-# Indicator comparison setup (circumpolar benchmark framing)
+# Dimension indices for comparator countries (all years)
 ################################################################################
 
 hdr_indicators <- read_excel("raw/hdr-data.xlsx") %>%
@@ -356,52 +370,59 @@ hdr_indicators <- read_excel("raw/hdr-data.xlsx") %>%
   filter(year >= 2008, year <= 2023) %>%
   select(country, indicatorCode, year, value)
 
-gl_long <- d_gii %>%
-  select(year, abr, mmr, se_f, se_m, pr_f, pr_m, lfpr_f, lfpr_m) %>%
-  pivot_longer(-year, names_to = "indicatorCode", values_to = "value") %>%
-  mutate(country = "Greenland")
-
-all_indicators <- bind_rows(hdr_indicators, gl_long)
+hdr_dims <- hdr_indicators %>%
+  filter(country %in% label_countries) %>%
+  pivot_wider(names_from = indicatorCode, values_from = value) %>%
+  filter(!is.na(mmr), !is.na(abr), !is.na(pr_f), !is.na(pr_m),
+         !is.na(se_f), !is.na(se_m), !is.na(lfpr_f), !is.na(lfpr_m)) %>%
+  mutate(
+    across(c(pr_f, pr_m, se_f, se_m), ~ . / 100),
+    across(c(lfpr_f, lfpr_m),         ~ . / 100),
+    mmr         = ifelse(mmr < 10, 10, mmr),
+    health      = (sqrt((10 / mmr) * (1 / abr)) + 1) / 2,
+    empowerment = (sqrt(pr_f * se_f) + sqrt(pr_m * se_m)) / 2,
+    labor       = (lfpr_f + lfpr_m) / 2
+  ) %>%
+  select(country, year, health, empowerment, labor)
 
 ################################################################################
-# Unified indicator plotting function (circumpolar framing)
+# Dimension plots
 ################################################################################
 
-plot_indicator <- function(code, title, ylab = NULL, ribbon_data = NULL) {
-  
-  df <- all_indicators %>%
-    filter(indicatorCode == code, country %in% c(label_countries, "Greenland"))
-  
+plot_dimension <- function(dim_col, title, ribbon = FALSE) {
   ggplot() +
     
     geom_line(
-      data = df %>% filter(country != "Greenland"),
-      aes(year, value, group = country, color = country),
-      linewidth = 0.8,
-      alpha = 0.7
+      data = hdr_dims,
+      aes(year, .data[[dim_col]], group = country, color = country),
+      linewidth = 0.8, alpha = 0.7
     ) +
     
-    {if (!is.null(ribbon_data))
+    {if (ribbon)
       geom_ribbon(
-        data = ribbon_data,
-        aes(x = year, ymin = lo, ymax = hi),
+        data = d_gii,
+        aes(x = year,
+            ymin = .data[[paste0(dim_col, "_lo")]],
+            ymax = .data[[paste0(dim_col, "_hi")]]),
         fill = "darkblue", alpha = 0.15,
         inherit.aes = FALSE
       )
     } +
     
     geom_line(
-      data = df %>% filter(country == "Greenland"),
-      aes(year, value),
-      color = "darkblue",
-      linewidth = 1.2
+      data = d_gii,
+      aes(year, .data[[dim_col]]),
+      color = "darkblue", linewidth = 1.2
     ) +
     
     geom_text_repel(
-      data = df %>%
-        group_by(country) %>%
-        filter(year == min(year)),
-      aes(year, value, label = country, color = country),
+      data = bind_rows(
+        hdr_dims %>% group_by(country) %>% filter(year == min(year)),
+        d_gii %>% filter(year == min(year)) %>%
+          transmute(country = "Greenland", year,
+                    health, empowerment, labor)
+      ),
+      aes(year, .data[[dim_col]], label = country, color = country),
       hjust         = 1.1,
       size          = 3,
       direction     = "y",
@@ -415,33 +436,62 @@ plot_indicator <- function(code, title, ylab = NULL, ribbon_data = NULL) {
     scale_color_manual(values = country_colors) +
     scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
     
-    labs(title = title, x = "Year", y = ylab) +
+    labs(
+      title   = title,
+      x       = "Year",
+      y       = "Index (0-1)",
+      caption = if (ribbon) "Shaded band reflects 80% credible interval from Bayesian MMR estimate" else NULL
+    ) +
     theme_minimal() +
     theme(legend.position = "none")
 }
 
-################################################################################
-# Indicator plots (aligned with discussion: masking + gender asymmetries)
-################################################################################
+dim_tables <- list(
+  fig2 = list(col = "health",      lo = "health_lo",  hi = "health_hi"),
+  fig3 = list(col = "empowerment", lo = NULL,         hi = NULL),
+  fig4 = list(col = "labor",       lo = NULL,         hi = NULL)
+)
 
 plots <- list(
-  fig2 = plot_indicator("abr", "Adolescent birth rate", "per 1,000 (15–19)"),
-  fig3 = plot_indicator(
-    "mmr", "Maternal mortality ratio", "per 100,000 live births",
-    ribbon_data = d_gii %>%
-      filter(year > 2007, year < 2024) %>%
-      transmute(year, lo = mmr_lo80, hi = mmr_hi80)
-  ),
-  fig4 = plot_indicator("se_f",   "Secondary education (female)", "%"),
-  fig5 = plot_indicator("se_m",   "Secondary education (male)",   "%"),
-  fig6 = plot_indicator("pr_f",   "Parliamentary representation (female)", "%"),
-  fig7 = plot_indicator("lfpr_f", "Labour force participation (female)",   "%")
+  fig2 = plot_dimension("health",      
+                        "Health dimension index",        
+                        ribbon = TRUE),
+  fig3 = plot_dimension("empowerment", 
+                        "Empowerment dimension index",   
+                        ribbon = FALSE),
+  fig4 = plot_dimension("labor",       
+                        "Labour market dimension index", 
+                        ribbon = FALSE)
 )
 
 for (name in names(plots)) {
+  
   ggsave(
     filename = paste0(name, ".pdf"),
     plot     = plots[[name]],
     width    = 7, height = 4, units = "in"
   )
+  
+  dim_col   <- dim_tables[[name]]$col
+  lo_col    <- dim_tables[[name]]$lo
+  hi_col    <- dim_tables[[name]]$hi
+  plot_name <- switch(name,
+                      fig2 = "Health dimension index",
+                      fig3 = "Empowerment dimension index",
+                      fig4 = "Labour market dimension index")
+  
+  gl_tab <- d_gii %>%
+    transmute(country = "Greenland", year,
+              value = .data[[dim_col]],
+              lo    = if (!is.null(lo_col)) .data[[lo_col]] else NA_real_,
+              hi    = if (!is.null(hi_col)) .data[[hi_col]] else NA_real_)
+  
+  comp_tab <- hdr_dims %>%
+    transmute(country, year, value = .data[[dim_col]])
+  
+  cat("\n---", name, ":", plot_name, "---\n")
+  bind_rows(gl_tab, comp_tab) %>%
+    mutate(across(where(is.numeric), ~ round(., 3))) %>%
+    arrange(year, country) %>%
+    print(n = Inf)
 }
