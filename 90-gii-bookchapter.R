@@ -495,3 +495,48 @@ for (name in names(plots)) {
     arrange(year, country) %>%
     print(n = Inf)
 }
+
+################################################################################
+# Tertiary education in Greenland
+################################################################################
+
+d_tertiary <- read.csv("UDXISCPROH_20260603-142430.csv")
+
+d_tertiary <- read.csv("UDXISCPROH_20260603-142430.csv") %>%
+  filter(ISCED11_level_grp == 3) %>%
+  group_by(Sex, Aar) %>%
+  summarise(value = sum(X), .groups = "drop") %>%
+  rename(year = Aar) %>%
+  mutate(sex = if_else(Sex == "M", "Male", "Female")) %>%
+  select(year, sex, value)
+
+plot_tertiary <- ggplot(d_tertiary, aes(year, value, color = sex)) +
+  geom_line(linewidth = 1.2) +
+  geom_text_repel(
+    data = d_tertiary %>% group_by(sex) %>% filter(year == min(year)),
+    aes(label = sex),
+    hjust         = 1.1,
+    size          = 3,
+    direction     = "y",
+    nudge_x       = -0.5,
+    segment.size  = 0.3,
+    segment.color = "grey50",
+    box.padding   = 0.3,
+    show.legend   = FALSE
+  ) +
+  scale_color_manual(values = c("Female" = "darkblue", "Male" = "coral")) +
+  scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
+  labs(
+    title = "Tertiary education (ISCED 5-8), Greenland",
+    x     = "Year",
+    y     = "%"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+ggsave("fig5.pdf", plot = plot_tertiary, width = 7, height = 4, units = "in")
+
+d_tertiary %>%
+  pivot_wider(names_from = sex, values_from = value) %>%
+  mutate(gap = Female - Male) %>%
+  print(n = Inf)
