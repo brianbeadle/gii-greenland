@@ -632,12 +632,11 @@ plot_validation <- ggplot(d_un, aes(x = gii, y = gii2, color = country)) +
   geom_point(data = subset(d_un, country != "Greenland"),
              size = 4, shape = 21, color = "black") +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red") +
-  labs(title = "Comparison of GII and GII2 (2022 cross-section)",
-       x = "Original GII", y = "Calculated GII2") +
+  labs(x = "Original GII", y = "Calculated GII2") +
   theme_minimal() +
   theme(legend.position = "none")
 
-ggsave("fig8.pdf", plot = plot_validation, width = 6, height = 6, units = "in")
+ggsave("fig6.pdf", plot = plot_validation, width = 6, height = 6, units = "in")
 
 cat("Validation MAD (|gii - gii2|), n =", sum(!is.na(d_un$gii_diff)), ":",
     round(mean(abs(d_un$gii_diff), na.rm = TRUE), 5), "\n")
@@ -836,11 +835,7 @@ plot_gii <- ggplot() +
   ) +
   scale_color_manual(values = country_colors) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
-  labs(
-    title    = "Gender Inequality Index, circumpolar north countries (2008-2023)",
-    subtitle = "Shaded band reflects 80% credible interval from Bayesian MMR estimate",
-    x        = "Year", y = "GII"
-  ) +
+  labs(x = "Year", y = "GII") +
   theme_minimal() +
   theme(legend.position = "none")
 
@@ -874,112 +869,46 @@ hdr_dims <- hdr_indicators %>%
   ) %>%
   select(country, year, health, empowerment, labor)
 
-plot_dimension <- function(dim_col, title, ribbon = FALSE) {
-  ggplot() +
-    
-    geom_line(
-      data = hdr_dims,
-      aes(year, .data[[dim_col]], group = country, color = country),
-      linewidth = 0.8, alpha = 0.7
-    ) +
-    
-    {if (ribbon)
-      geom_ribbon(
-        data = d_gii,
-        aes(x = year,
-            ymin = .data[[paste0(dim_col, "_lo")]],
-            ymax = .data[[paste0(dim_col, "_hi")]]),
-        fill = "darkblue", alpha = 0.15,
-        inherit.aes = FALSE
-      )
-    } +
-    
-    geom_line(
-      data = d_gii,
-      aes(year, .data[[dim_col]]),
-      color = "darkblue", linewidth = 1.2
-    ) +
-    
-    geom_text_repel(
-      data = bind_rows(
-        hdr_dims %>% group_by(country) %>% filter(year == min(year)),
-        d_gii %>% filter(year == min(year)) %>%
-          transmute(country = "Greenland", year,
-                    health, empowerment, labor)
-      ),
-      aes(year, .data[[dim_col]], label = country, color = country),
-      hjust         = 1.1,
-      size          = 3,
-      direction     = "y",
-      nudge_x       = -0.5,
-      segment.size  = 0.3,
-      segment.color = "grey50",
-      box.padding   = 0.3,
-      show.legend   = FALSE
-    ) +
-    
-    scale_color_manual(values = country_colors) +
-    scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
-    
-    labs(
-      title   = title,
-      x       = "Year",
-      y       = "Index (0-1)",
-      caption = if (ribbon) "Shaded band reflects 80% credible interval from Bayesian MMR estimate" else NULL
-    ) +
-    theme_minimal() +
-    theme(legend.position = "none")
-}
+################################################################################
+# Standard-dimension snapshot table (replaces the fig5/fig6/fig7 line plots).
+# The Results section only ever cites these three dimensions at their 2008
+# and 2023 endpoints (never trajectory shape the way the main GII discussion
+# does), so a compact table communicates the same comparator claims more
+# precisely -- and in far less space -- than three separate full-page PDFs.
+################################################################################
+dim_snapshot <- bind_rows(
+  d_gii %>% transmute(country = "Greenland", year, health, empowerment, labor),
+  hdr_dims %>% select(country, year, health, empowerment, labor)
+) %>%
+  filter(year %in% c(2008, 2023)) %>%
+  mutate(across(c(health, empowerment, labor), ~ round(., 3))) %>%
+  pivot_wider(
+    names_from  = year,
+    values_from = c(health, empowerment, labor),
+    names_glue  = "{.value}_{year}"
+  ) %>%
+  select(country,
+         health_2008, health_2023,
+         empowerment_2008, empowerment_2023,
+         labor_2008, labor_2023) %>%
+  arrange(country != "Greenland", country)
 
-dim_tables <- list(
-  fig5 = list(col = "health",      lo = "health_lo",  hi = "health_hi"),
-  fig6 = list(col = "empowerment", lo = NULL,         hi = NULL),
-  fig7 = list(col = "labor",       lo = NULL,         hi = NULL)
-)
+cat("\n--- Standard-dimension snapshot table (2008 vs 2023) ---\n")
+print(dim_snapshot, n = Inf)
 
-plots <- list(
-  fig5 = plot_dimension("health",
-                        "Health dimension index",
-                        ribbon = TRUE),
-  fig6 = plot_dimension("empowerment",
-                        "Empowerment dimension index",
-                        ribbon = FALSE),
-  fig7 = plot_dimension("labor",
-                        "Labour market dimension index",
-                        ribbon = FALSE)
-)
+# Ready-to-paste LaTeX table rows for tab:dimensions in gii_manuscript.tex.
+# Column order matches: Country & Health 2008 & Health 2023 & Empowerment
+# 2008 & Empowerment 2023 & Labor 2008 & Labor 2023.
+latex_dim_rows <- dim_snapshot %>%
+  mutate(row = sprintf(
+    "%s & %.3f & %.3f & %.3f & %.3f & %.3f & %.3f \\\\",
+    country, health_2008, health_2023,
+    empowerment_2008, empowerment_2023, labor_2008, labor_2023
+  )) %>%
+  pull(row)
 
-for (name in names(plots)) {
-  
-  ggsave(
-    filename = paste0(name, ".pdf"),
-    plot     = plots[[name]],
-    width    = 7, height = 4, units = "in"
-  )
-  
-  dim_col   <- dim_tables[[name]]$col
-  lo_col    <- dim_tables[[name]]$lo
-  hi_col    <- dim_tables[[name]]$hi
-  plot_name <- switch(name,
-                      fig5 = "Health dimension index",
-                      fig6 = "Empowerment dimension index",
-                      fig7 = "Labour market dimension index")
-  
-  gl_tab <- d_gii %>%
-    transmute(country = "Greenland", year,
-              value = .data[[dim_col]],
-              lo    = if (!is.null(lo_col)) .data[[lo_col]] else NA_real_,
-              hi    = if (!is.null(hi_col)) .data[[hi_col]] else NA_real_)
-  
-  comp_tab <- hdr_dims %>%
-    transmute(country, year, value = .data[[dim_col]])
-  
-  cat("\n---", name, ":", plot_name, "---\n")
-  bind_rows(gl_tab, comp_tab) %>%
-    mutate(across(where(is.numeric), ~ round(., 3))) %>%
-    arrange(year, country) %>%
-    print(n = Inf)
-}
+cat("\n--- Paste these rows into tab:dimensions (gii_manuscript.tex) ---\n")
+cat(paste(latex_dim_rows, collapse = "\n"), "\n")
 
 ################################################################################
 # Tertiary education in Greenland (fig4)
@@ -1008,15 +937,11 @@ plot_tertiary <- ggplot(d_tertiary, aes(year, value, color = sex)) +
   ) +
   scale_color_manual(values = c("Female" = "darkblue", "Male" = "coral")) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
-  labs(
-    title = "Tertiary education (ISCED 5-8), Greenland",
-    x     = "Year",
-    y     = "%"
-  ) +
+  labs(x = "Year", y = "%") +
   theme_minimal() +
   theme(legend.position = "none")
 
-ggsave("fig4.pdf", plot = plot_tertiary, width = 7, height = 4, units = "in")
+ggsave("fig5.pdf", plot = plot_tertiary, width = 7, height = 4, units = "in")
 
 d_tertiary %>%
   pivot_wider(names_from = sex, values_from = value) %>%
@@ -1117,7 +1042,7 @@ d_stage2_comp <- bind_cols(
   stage2_comp
 ) %>%
   rename(gii_stage2 = gii_safety) %>%
-  select(country, year, empowerment_stage2 = empowerment, gii_stage2)
+  select(country, year, empowerment_stage2 = empowerment, safety, gii_stage2)
 
 cat("\n--- STAGE 2 ---\n")
 bind_rows(d_stage2_gl, d_stage2_comp) %>%
@@ -1125,26 +1050,41 @@ bind_rows(d_stage2_gl, d_stage2_comp) %>%
   arrange(year, country) %>%
   print(n = Inf)
 
-rm(d_comp_te, d_comp_base, d_gii_stage2_comp, stage2_comp, d_stage2_comp,
+# NOTE: d_stage2_comp (comparator-country Stage 2 results, incl. the safety
+# column added above) is kept alive past this point -- it feeds
+# plot_stage2_all and plot_safety_all below (fig9, fig10), the all-comparator
+# analogues of plot_stage2/plot_safety that the manuscript's Results and
+# Discussion sections actually need. It used to be discarded here right
+# after the console printout, which is why those two plots previously only
+# ever showed Greenland even though the comparator numbers were already
+# computed and being quoted in the manuscript text.
+rm(d_comp_te, d_comp_base, d_gii_stage2_comp, stage2_comp,
    d_femicide_display)
 
 ################################################################################
 # Safety dimension and Stage 2 plots (fig3, fig2). Both use Greenland's own
 # safety/gii_stage2 series computed above.
 ################################################################################
+
+# NOTE: switched from geom_ribbon to geom_pointrange for the CI (was a
+# continuous shaded band). safety_lo/safety_hi come from corner-propagating
+# only two discrete fh_f posterior quantiles per year (Q10/Q90 of an annual
+# B-GAM fit), not a continuous uncertainty process, and the bounded
+# k_fh/(fh_f+k_fh) transform (Subsection "Bounding S_F's sensitivity near
+# the floor") amplifies that width only in years when the smoothed rate is
+# near its lowest level -- so a ribbon mostly collapsed to the line with
+# two odd bulges read as broken rather than as the intended, methodologically
+# meaningful pattern. Per-year point-ranges make each year's interval an
+# independent, honestly discrete visual element instead.
 plot_safety <- ggplot(d_gii, aes(x = year, y = safety)) +
-  geom_ribbon(aes(ymin = safety_lo, ymax = safety_hi), fill = "darkred", alpha = 0.15) +
-  geom_line(color = "darkred", linewidth = 1.2) +
+  geom_line(color = "darkred", linewidth = 1) +
+  geom_pointrange(aes(ymin = safety_lo, ymax = safety_hi),
+                  color = "darkred", size = 0.3, linewidth = 0.5) +
   scale_x_continuous(expand = expansion(mult = c(0.1, 0.05))) +
-  labs(
-    title    = "Proposed safety dimension index, Greenland",
-    subtitle = paste0("k_fh = ", k_fh, " (see manuscript Subsection ",
-                      "\"Specification of a fourth safety dimension\")"),
-    x = "Year", y = "Index (0-1)"
-  ) +
+  labs(x = "Year", y = "Index (0-1)") +
   theme_minimal()
 
-ggsave("fig3.pdf", plot = plot_safety, width = 7, height = 4, units = "in")
+ggsave("fig4.pdf", plot = plot_safety, width = 7, height = 4, units = "in")
 
 plot_stage2 <- ggplot() +
   geom_line(data = d_gii, aes(x = year, y = gii, color = "Standard 3-dimension GII"),
@@ -1157,14 +1097,59 @@ plot_stage2 <- ggplot() +
     "Proposed 4-dimension GII (safety + tertiary education)" = "darkred"
   )) +
   scale_x_continuous(expand = expansion(mult = c(0.1, 0.05))) +
-  labs(
-    title    = "Standard GII vs. proposed second-stage re-estimate, Greenland",
-    subtitle = paste0("Dashed line: safety dimension + tertiary education, k_fh = ", k_fh),
-    x = "Year", y = "GII", color = NULL
-  ) +
+  labs(x = "Year", y = "GII", color = NULL) +
   theme_minimal() +
   theme(legend.position = "bottom")
 
 ggsave("fig2.pdf", plot = plot_stage2, width = 7, height = 4, units = "in")
+
+################################################################################
+# All-comparator versions of the Stage 2 GII and the safety dimension
+# (fig9, fig10). Both are the missing counterparts to fig1 and fig5-fig7:
+# fig1 shows the STANDARD GII for all nine circumpolar countries, but until
+# now nothing showed the EXTENDED (Stage 2) GII or the safety dimension for
+# anyone but Greenland, even though d_stage2_comp (built above) has always
+# had the comparator numbers the manuscript's Results/Discussion sections
+# quote (the Russia/US convergence, the Nordic-plus-Canada cluster). These
+# two plots put that same comparator data on a figure.
+################################################################################
+plot_stage2_all <- ggplot() +
+  geom_line(
+    data = d_stage2_comp,
+    aes(x = year, y = gii_stage2, color = country),
+    linewidth = 0.8
+  ) +
+  geom_line(
+    data = d_stage2_gl,
+    aes(x = year, y = gii_stage2),
+    color = "darkblue", linewidth = 1.2
+  ) +
+  geom_text_repel(
+    data = bind_rows(
+      d_stage2_comp %>% filter(year == min(year)),
+      d_stage2_gl %>% filter(year == min(year)) %>% mutate(country = "Greenland")
+    ),
+    aes(x = year, y = gii_stage2, label = country, color = country),
+    hjust         = 1.1,
+    size          = 3,
+    direction     = "y",
+    nudge_x       = -0.5,
+    segment.size  = 0.3,
+    segment.color = "grey50",
+    box.padding   = 0.3
+  ) +
+  scale_color_manual(values = country_colors) +
+  scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
+  labs(x = "Year", y = "GII (four-dimension re-estimate)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+ggsave("fig3.pdf", plot = plot_stage2_all, width = 7, height = 4, units = "in")
+
+# NOTE: an all-comparator safety-dimension plot (formerly fig10.pdf) used to
+# be built here. Dropped per author review: no sentence in the manuscript's
+# Results or Discussion makes a country-by-country safety claim -- comparator
+# safety numbers only ever surface folded into gii_stage2 above, which
+# plot_stage2_all already covers.
 
 rm(d_stage2_gl)
