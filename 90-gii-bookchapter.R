@@ -16,7 +16,7 @@ library(brms)
 library(cmdstanr)
 library(posterior)
 options(brms.backend = "cmdstanr")
-setwd("C:/Users/beadl/Documents/GitHub/gii-greenland")
+setwd("C:/Users/brbe/Documents/GitHub/gii-greenland")
 
 ################################################################################
 # Health dimension: MMR (Bayesian GAM) and ABR
@@ -200,7 +200,7 @@ fit_mmr <- brm(
   ),
   chains  = 4, cores = 4,
   iter    = 2000, warmup = 1000,
-  refresh = 0, silent = 2, seed = 20260518,
+  refresh = 0, silent = 2, seed = 44,
   control = list(adapt_delta = 0.99, max_treedepth = 12)
 )
 
@@ -545,7 +545,7 @@ fit_fh <- brm(
   ),
   chains  = 4, cores = 4,
   iter    = 2000, warmup = 1000,
-  refresh = 0, silent = 2, seed = 20260518,
+  refresh = 0, silent = 2, seed = 44,
   control = list(adapt_delta = 0.99, max_treedepth = 12)
 )
 
@@ -636,7 +636,7 @@ plot_validation <- ggplot(d_un, aes(x = gii, y = gii2, color = country)) +
   theme_minimal() +
   theme(legend.position = "none")
 
-ggsave("fig6.pdf", plot = plot_validation, width = 6, height = 6, units = "in")
+ggsave("fig3.pdf", plot = plot_validation, width = 6, height = 6, units = "in")
 
 cat("Validation MAD (|gii - gii2|), n =", sum(!is.na(d_un$gii_diff)), ":",
     round(mean(abs(d_un$gii_diff), na.rm = TRUE), 5), "\n")
@@ -911,7 +911,14 @@ cat("\n--- Paste these rows into tab:dimensions (gii_manuscript.tex) ---\n")
 cat(paste(latex_dim_rows, collapse = "\n"), "\n")
 
 ################################################################################
-# Tertiary education in Greenland (fig4)
+# Tertiary education in Greenland.
+#
+# NOTE: the fig5.pdf line plot formerly built here was dropped per author
+# review: the manuscript's only claim from this series is the 2002-vs-2023
+# endpoint gap (18% female, 10% male, an 8pp gap), already stated directly
+# in prose (Subsection "Empirical saturation and the education ceiling"),
+# so a dedicated trajectory figure added little beyond what the printed
+# table below already gives in full.
 ################################################################################
 d_tertiary <- read.csv("UDXISCPROH_20260603-142430.csv") %>%
   filter(ISCED11_level_grp == 3) %>%
@@ -920,28 +927,6 @@ d_tertiary <- read.csv("UDXISCPROH_20260603-142430.csv") %>%
   rename(year = Aar) %>%
   mutate(sex = if_else(Sex == "M", "Male", "Female")) %>%
   select(year, sex, value)
-
-plot_tertiary <- ggplot(d_tertiary, aes(year, value, color = sex)) +
-  geom_line(linewidth = 1.2) +
-  geom_text_repel(
-    data = d_tertiary %>% group_by(sex) %>% filter(year == min(year)),
-    aes(label = sex),
-    hjust         = 1.1,
-    size          = 3,
-    direction     = "y",
-    nudge_x       = -0.5,
-    segment.size  = 0.3,
-    segment.color = "grey50",
-    box.padding   = 0.3,
-    show.legend   = FALSE
-  ) +
-  scale_color_manual(values = c("Female" = "darkblue", "Male" = "coral")) +
-  scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
-  labs(x = "Year", y = "%") +
-  theme_minimal() +
-  theme(legend.position = "none")
-
-ggsave("fig5.pdf", plot = plot_tertiary, width = 7, height = 4, units = "in")
 
 d_tertiary %>%
   pivot_wider(names_from = sex, values_from = value) %>%
@@ -991,7 +976,8 @@ d_tertiary_wide <- d_tertiary %>%
   transmute(year, te_f = Female, te_m = Male)
 
 d_gii_stage2_gl <- d_gii %>%
-  select(year, mmr, abr, pr_f, pr_m, lfpr_f, lfpr_m, fh_f, sv_f) %>%
+  select(year, mmr, mmr_lo80, mmr_hi80, abr, pr_f, pr_m, lfpr_f, lfpr_m,
+         fh_f, fh_f_lo80, fh_f_hi80, sv_f) %>%
   inner_join(d_tertiary_wide, by = "year")
 
 message(nrow(d_gii_stage2_gl), " of ", nrow(d_gii), " Stage 1 years have a ",
@@ -1005,13 +991,70 @@ stage2_gl <- calc_gii(
   d_gii_stage2_gl$fh_f, d_gii_stage2_gl$sv_f, k_fh, k_sv
 )
 
+# gii_stage2 carries the SAME two independent posterior-uncertainty sources
+# as Stage 1's gii_safety above (MMR via mmr_lo80/mmr_hi80, fh_f via
+# fh_f_lo80/fh_f_hi80) -- calc_gii is called here with te_f/te_m standing in
+# for se_f/se_m, but the uncertainty in mmr and fh_f is unaffected by that
+# substitution, so it is combined the IDENTICAL way as lines ~715-748 above:
+# all four corners of {mmr_lo80, mmr_hi80} x {fh_f_lo80, fh_f_hi80} are
+# evaluated and pmin/pmax'd together, holding every other input (including
+# te_f/te_m) at its central value. This is a conservative rectangular bound
+# on the joint uncertainty, not a formal joint posterior credible interval
+# (it does not model any correlation between the MMR and fh_f posteriors),
+# but it is the same convention already adopted for gii_safety, applied
+# consistently to its Stage 2 counterpart. Where fh_f_lo80/hi80 are NA, all
+# four corners collapse to the central fh_f, so gii_stage2_lo/hi reduce to
+# the MMR-only interval, exactly as gii_safety_lo/hi do.
+fh2_lo <- coalesce(d_gii_stage2_gl$fh_f_lo80, d_gii_stage2_gl$fh_f)
+fh2_hi <- coalesce(d_gii_stage2_gl$fh_f_hi80, d_gii_stage2_gl$fh_f)
+
+corner2_ll <- calc_gii(d_gii_stage2_gl$mmr_hi80, d_gii_stage2_gl$abr,
+                       d_gii_stage2_gl$pr_f, d_gii_stage2_gl$pr_m,
+                       d_gii_stage2_gl$te_f, d_gii_stage2_gl$te_m,
+                       d_gii_stage2_gl$lfpr_f, d_gii_stage2_gl$lfpr_m,
+                       fh2_lo, d_gii_stage2_gl$sv_f, k_fh, k_sv)
+
+corner2_lh <- calc_gii(d_gii_stage2_gl$mmr_hi80, d_gii_stage2_gl$abr,
+                       d_gii_stage2_gl$pr_f, d_gii_stage2_gl$pr_m,
+                       d_gii_stage2_gl$te_f, d_gii_stage2_gl$te_m,
+                       d_gii_stage2_gl$lfpr_f, d_gii_stage2_gl$lfpr_m,
+                       fh2_hi, d_gii_stage2_gl$sv_f, k_fh, k_sv)
+
+corner2_hl <- calc_gii(d_gii_stage2_gl$mmr_lo80, d_gii_stage2_gl$abr,
+                       d_gii_stage2_gl$pr_f, d_gii_stage2_gl$pr_m,
+                       d_gii_stage2_gl$te_f, d_gii_stage2_gl$te_m,
+                       d_gii_stage2_gl$lfpr_f, d_gii_stage2_gl$lfpr_m,
+                       fh2_lo, d_gii_stage2_gl$sv_f, k_fh, k_sv)
+
+corner2_hh <- calc_gii(d_gii_stage2_gl$mmr_lo80, d_gii_stage2_gl$abr,
+                       d_gii_stage2_gl$pr_f, d_gii_stage2_gl$pr_m,
+                       d_gii_stage2_gl$te_f, d_gii_stage2_gl$te_m,
+                       d_gii_stage2_gl$lfpr_f, d_gii_stage2_gl$lfpr_m,
+                       fh2_hi, d_gii_stage2_gl$sv_f, k_fh, k_sv)
+
+gii_stage2_corners <- cbind(corner2_ll$gii_safety, corner2_lh$gii_safety,
+                            corner2_hl$gii_safety, corner2_hh$gii_safety)
+
+row_min_narm2 <- function(m) apply(m, 1, function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE))
+row_max_narm2 <- function(m) apply(m, 1, function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE))
+
+stage2_gl <- stage2_gl %>%
+  mutate(
+    gii_safety_lo = row_min_narm2(gii_stage2_corners),
+    gii_safety_hi = row_max_narm2(gii_stage2_corners)
+  )
+
 d_stage2_gl <- bind_cols(
   country = "Greenland", year = d_gii_stage2_gl$year, stage2_gl
 ) %>%
-  rename(gii_stage2 = gii_safety) %>%
-  select(country, year, empowerment_stage2 = empowerment, gii_stage2)
+  rename(gii_stage2 = gii_safety, gii_stage2_lo = gii_safety_lo,
+         gii_stage2_hi = gii_safety_hi) %>%
+  select(country, year, empowerment_stage2 = empowerment, gii_stage2,
+         gii_stage2_lo, gii_stage2_hi)
 
-rm(d_tertiary_wide, d_gii_stage2_gl, stage2_gl)
+rm(d_tertiary_wide, d_gii_stage2_gl, stage2_gl, fh2_lo, fh2_hi,
+   corner2_ll, corner2_lh, corner2_hl, corner2_hh, gii_stage2_corners,
+   row_min_narm2, row_max_narm2)
 
 d_comp_base <- hdr_indicators %>%
   filter(country %in% label_countries) %>%
@@ -1062,62 +1105,39 @@ rm(d_comp_te, d_comp_base, d_gii_stage2_comp, stage2_comp,
    d_femicide_display)
 
 ################################################################################
-# Safety dimension and Stage 2 plots (fig3, fig2). Both use Greenland's own
-# safety/gii_stage2 series computed above.
-################################################################################
-
-# NOTE: switched from geom_ribbon to geom_pointrange for the CI (was a
-# continuous shaded band). safety_lo/safety_hi come from corner-propagating
-# only two discrete fh_f posterior quantiles per year (Q10/Q90 of an annual
-# B-GAM fit), not a continuous uncertainty process, and the bounded
-# k_fh/(fh_f+k_fh) transform (Subsection "Bounding S_F's sensitivity near
-# the floor") amplifies that width only in years when the smoothed rate is
-# near its lowest level -- so a ribbon mostly collapsed to the line with
-# two odd bulges read as broken rather than as the intended, methodologically
-# meaningful pattern. Per-year point-ranges make each year's interval an
-# independent, honestly discrete visual element instead.
-plot_safety <- ggplot(d_gii, aes(x = year, y = safety)) +
-  geom_line(color = "darkred", linewidth = 1) +
-  geom_pointrange(aes(ymin = safety_lo, ymax = safety_hi),
-                  color = "darkred", size = 0.3, linewidth = 0.5) +
-  scale_x_continuous(expand = expansion(mult = c(0.1, 0.05))) +
-  labs(x = "Year", y = "Index (0-1)") +
-  theme_minimal()
-
-ggsave("fig4.pdf", plot = plot_safety, width = 7, height = 4, units = "in")
-
-plot_stage2 <- ggplot() +
-  geom_line(data = d_gii, aes(x = year, y = gii, color = "Standard 3-dimension GII"),
-            linewidth = 1.2) +
-  geom_line(data = d_stage2_gl, aes(x = year, y = gii_stage2,
-                                    color = "Proposed 4-dimension GII (safety + tertiary education)"),
-            linewidth = 1.2, linetype = "dashed") +
-  scale_color_manual(values = c(
-    "Standard 3-dimension GII" = "darkblue",
-    "Proposed 4-dimension GII (safety + tertiary education)" = "darkred"
-  )) +
-  scale_x_continuous(expand = expansion(mult = c(0.1, 0.05))) +
-  labs(x = "Year", y = "GII", color = NULL) +
-  theme_minimal() +
-  theme(legend.position = "bottom")
-
-ggsave("fig2.pdf", plot = plot_stage2, width = 7, height = 4, units = "in")
-
-################################################################################
-# All-comparator versions of the Stage 2 GII and the safety dimension
-# (fig9, fig10). Both are the missing counterparts to fig1 and fig5-fig7:
-# fig1 shows the STANDARD GII for all nine circumpolar countries, but until
-# now nothing showed the EXTENDED (Stage 2) GII or the safety dimension for
-# anyone but Greenland, even though d_stage2_comp (built above) has always
-# had the comparator numbers the manuscript's Results/Discussion sections
-# quote (the Russia/US convergence, the Nordic-plus-Canada cluster). These
-# two plots put that same comparator data on a figure.
+# Stage 2 plot, all circumpolar countries including Greenland (fig2).
+#
+# NOTE: two plots formerly built in this section were dropped per author
+# review:
+#   - plot_safety (Greenland-only safety dimension, formerly fig4.pdf): its
+#     own trajectory is close to flat and, unlike every other figure in the
+#     paper, made no comparator comparison, so it carried little independent
+#     information once the comparator numbers below feed straight into
+#     gii_stage2 (this figure) and Subsection "Empirical extension of the
+#     GII" cites Greenland's specific safety-related values directly.
+#   - plot_stage2 (Greenland-only standard-vs-extended GII, formerly
+#     fig2.pdf): the same standard-vs-extended contrast is available for
+#     Greenland from this figure together with Figure~\ref{fig:gii}
+#     (Greenland's bold line there is the standard GII this figure's own
+#     Greenland line replaces), so a dedicated two-line Greenland-only
+#     figure was redundant with the all-comparator version below.
+# d_gii$safety/safety_lo/safety_hi (Stage 1) are left in place even though
+# no plot now reads them directly. d_stage2_gl (Stage 2) still feeds
+# Greenland's own line AND its credible-interval ribbon in plot_stage2_all
+# immediately below -- gii_stage2_lo/gii_stage2_hi combine the MMR and fh_f
+# posterior uncertainty the same way gii_safety_lo/hi does for Stage 1 (see
+# the corner-based computation above).
 ################################################################################
 plot_stage2_all <- ggplot() +
   geom_line(
     data = d_stage2_comp,
     aes(x = year, y = gii_stage2, color = country),
     linewidth = 0.8
+  ) +
+  geom_ribbon(
+    data = d_stage2_gl,
+    aes(x = year, ymin = gii_stage2_lo, ymax = gii_stage2_hi),
+    fill = "darkblue", alpha = 0.15
   ) +
   geom_line(
     data = d_stage2_gl,
@@ -1144,7 +1164,7 @@ plot_stage2_all <- ggplot() +
   theme_minimal() +
   theme(legend.position = "none")
 
-ggsave("fig3.pdf", plot = plot_stage2_all, width = 7, height = 4, units = "in")
+ggsave("fig2.pdf", plot = plot_stage2_all, width = 7, height = 4, units = "in")
 
 # NOTE: an all-comparator safety-dimension plot (formerly fig10.pdf) used to
 # be built here. Dropped per author review: no sentence in the manuscript's
