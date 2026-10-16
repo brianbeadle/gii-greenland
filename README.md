@@ -11,7 +11,10 @@ The table below provides descriptions of the files included in this repository. 
 | Name | Description | Source |
 |------|-------------|--------|
 | `gii_greenland.R` | Primary code file. Computes the Greenland indicators, calibrates the priors and estimates the maternal mortality ratio with the Bayesian GAM, computes and validates the GII, compares Greenland with eight circumpolar countries, runs the sensitivity checks, generates Figure 1, and prints all values reported in the manuscript as one list | Author, following Beadle (2026) and UNDP (2025b) |
-| `greenland-births-deaths.csv` | Maternal deaths and live births, 1983–2023 | Statistics Greenland (2012, 2026b, 2026e) |
+| `greenland-births-deaths.csv` | Maternal deaths and live births, 1983–2023, compiled from the three files below | Statistics Greenland (2012, 2026b, 2026e) |
+| `BEXFERT_20260315-111333.xlsx` | Live births, source of the births in `greenland-births-deaths.csv` | Statistics Greenland (2026b) |
+| `SUXLDA1A_20260315-111911.xlsx` | Underlying causes of death, source of the maternal deaths in `greenland-births-deaths.csv` | Statistics Greenland (2026e) |
+| `SUXLDA1A_20260908-141535.csv` | Underlying causes of death, later download of the same table | Statistics Greenland (2026e) |
 | `greenland-parliament-annual.csv` | Seats held by women and men in Inatsisartut on 31 December, 2008–2023 (see complete description below) | Author, based on Folkevalgte.dk (2026), Inatsisartut (2007–2017, 2026), and Statistics Greenland (2016, 2020, 2022) |
 | `BEXFERT_20260518-130702.csv` | Live births by mother's age, numerator of the adolescent birth rate | Statistics Greenland (2026b) |
 | `BEXST6_20260518-131114.csv` | Population by age and sex, denominator of the adolescent birth rate | Statistics Greenland (2026c) |
