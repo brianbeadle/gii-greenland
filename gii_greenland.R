@@ -59,7 +59,7 @@ wb_le <- read.csv(list.files(pattern = "^API_SP\\.DYN\\.LE00\\.IN_.*\\.csv$"),
                   skip = 4, check.names = FALSE) %>%
   select(iso3 = `Country Code`, any_of(as.character(years))) %>%
   pivot_longer(-iso3) %>% mean_2008_2023() %>% rename(le = value)
-hdr_abr <- read_excel("raw/hdr-data.xlsx") %>%
+hdr_abr <- read_excel("hdr-data.xlsx") %>%
   filter(indicatorCode == "abr", as.numeric(year) %in% years) %>%
   transmute(iso3 = countryIsoCode, value = as.numeric(value)) %>%
   mean_2008_2023() %>% rename(abr = value)
@@ -134,11 +134,12 @@ calc_gii <- function(mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m) {
 gii_at <- function(x, m) calc_gii(m, x$abr, x$pr_f, x$pr_m, x$se_f, x$se_m, x$lfpr_f, x$lfpr_m)
 
 # Validation against UNDP's published 2022 values
-d_val <- read_excel("raw/hdr-data-all-2022.xlsx") %>%
+d_val <- read_excel("hdr-data-all-2022.xlsx") %>%
   select(country, indicatorCode, value) %>%
   pivot_wider(names_from = indicatorCode, values_from = value) %>%
   drop_na(gii, mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
-validation <- c(n = nrow(d_val), mad = mean(abs(d_val$gii - gii_at(d_val, d_val$mmr)$gii)))
+dev_2022   <- abs(d_val$gii - gii_at(d_val, d_val$mmr)$gii)
+validation <- c(n = nrow(d_val), mad = mean(dev_2022), max = max(dev_2022))
 
 # Greenland, 2008-2023
 d <- d_abr %>%
@@ -153,15 +154,25 @@ d <- bind_cols(d, gii_at(d, d$mmr)) %>%
 d23 <- filter(d, year == 2023)
 counterfactual <- gii_at(d23, d$mmr[d$year == 2008])   # 2023 with the 2008 MMR
 
+# Bound on the indicator substitutions: 2023 GII with complete parity in
+# employment and parliamentary seats (the index is invariant to rescaling
+# both sexes' values by a common factor, so only the female/male ratio matters)
+parity_2023 <- gii_at(mutate(d23, lfpr_f = lfpr_m, pr_f = 50, pr_m = 50), d23$mmr)$gii
+
 # Comparators (UNDP published values) ------------------------------------------
 comparators <- c("Canada", "United States", "Russian Federation", "Denmark",
                  "Norway", "Sweden", "Finland", "Iceland")
-hdr <- read_excel("raw/hdr-data.xlsx") %>%
+hdr <- read_excel("hdr-data.xlsx") %>%
   mutate(year = as.numeric(year), value = as.numeric(value)) %>%
   filter(country %in% comparators, year %in% years) %>%
   select(country, indicatorCode, year, value) %>%
   pivot_wider(names_from = indicatorCode, values_from = value)
 hdr <- bind_cols(hdr, select(gii_at(hdr, hdr$mmr), -gii))
+
+# Validation over time: recomputed vs published GII for the comparators
+dev_comp <- abs(hdr$gii - gii_at(hdr, hdr$mmr)$gii)
+validation_comparators <- c(n = sum(!is.na(dev_comp)), mad = mean(dev_comp, na.rm = TRUE),
+                            max = max(dev_comp, na.rm = TRUE))
 
 ranking <- bind_rows(transmute(d, country = "Greenland", year, gii),
                      select(hdr, country, year, gii)) %>%
@@ -197,23 +208,25 @@ ggsave("fig1.pdf", fig1, width = 8, height = 5)
 tertiary_2023 <- read.csv("UDXISCPROH_20260603-142430.csv") %>%
   filter(ISCED11_level_grp == 3, Aar == 2023) %>% group_by(Sex) %>% summarise(X = sum(X))
 
-table2 <- bind_rows(transmute(d, country = "Greenland", year, health, empowerment, labor),
-                    select(hdr, country, year, health, empowerment, labor)) %>%
+table2 <- bind_rows(mutate(d, country = "Greenland"), hdr) %>%
   filter(year %in% c(2008, 2023)) %>%
-  pivot_wider(names_from = year, values_from = c(health, empowerment, labor))
+  transmute(country, year, mmr = round(mmr), abr = round(abr), pr_f = round(pr_f, 1),
+            se_ratio = round(se_f / se_m, 2), lfpr_ratio = round(lfpr_f / lfpr_m, 2)) %>%
+  pivot_wider(names_from = year, values_from = c(mmr, abr, pr_f, se_ratio, lfpr_ratio)) %>%
+  as.data.frame()
 
 list(registered     = c(deaths = sum(d_mmr$deaths), births = sum(d_mmr$births)),
      priors         = priors,
      diagnostics    = diagnostics,
      validation     = validation,
+     validation_comparators = validation_comparators,
      greenland      = d,
      table2         = table2,
      ranking        = ranking,
      comparators    = filter(hdr, year %in% c(2008, 2023)) %>% select(country, year, gii, mmr, abr),
      counterfactual = counterfactual,
+     parity_2023    = parity_2023,
      prob_mmr_up    = prob_up,
      sensitivity    = sensitivity,
      mmr_threshold  = mmr_threshold,
      tertiary_2023  = tertiary_2023)
-
-sessionInfo()
