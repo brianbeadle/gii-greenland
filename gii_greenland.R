@@ -3,6 +3,7 @@
 library(tidyverse)
 library(readxl)
 library(ggrepel)
+library(patchwork)
 library(brms)
 library(cmdstanr)
 library(countrycode)
@@ -102,18 +103,22 @@ diagnostics <- c(divergent = sum(nuts_params(fits$main, pars = "divergent__")$Va
 prob_up <- mean(draws$main[, d_mmr$year == 2023] > draws$main[, d_mmr$year == 2008])
 
 # Empowerment and labor --------------------------------------------------------
-d_se <- read.csv("UDXISCPROH_20260519-114256.csv") %>%
-  group_by(Sex, year = Aar) %>% summarise(X = sum(X), .groups = "drop") %>%
-  pivot_wider(names_from = Sex, values_from = X) %>% rename(se_m = M, se_f = K)
+# Education: the table has no level below ISCED 2, so the share is 100 by construction
+d_se <- tibble(year = years, se_f = 100, se_m = 100)
 
 d_pr <- read.csv("greenland-parliament-annual.csv") %>%
   transmute(year, seats_f, pr_f = 100 * seats_f / seats, pr_m = 100 * seats_m / seats)
 
-d_lab <- bind_rows(
-  read.csv("ARXBFB5_old_20260519-111950.csv") %>%
-    transmute(year = time + 2008, sex = if_else(gender == 1, "M", "F"), X),
-  read.csv("ARXBFB05_20260519-111720.csv") %>%
-    transmute(year = aar, sex = if_else(sex == "M", "M", "F"), X)) %>%
+# Employment: link the old series (2008-2020) to the new level using the 2016-2020 overlap
+d_lab_old <- read.csv("ARXBFB5_old_20261209-004249.csv") %>%
+  transmute(year = time + 2008, sex = if_else(gender == 1, "M", "F"), X)
+d_lab_new <- read.csv("ARXBFB05_20261209-004249.csv") %>%
+  transmute(year = aar, sex = if_else(sex == "M", "M", "F"), X)
+d_link <- inner_join(d_lab_old, d_lab_new, by = c("year", "sex"), suffix = c("_old", "_new")) %>%
+  group_by(sex) %>% summarise(factor = mean(X_new / X_old))
+d_lab <- bind_rows(filter(d_lab_old, year < 2016) %>% left_join(d_link, by = "sex") %>%
+                     transmute(year, sex, X = X * factor),
+                   d_lab_new) %>%
   pivot_wider(names_from = sex, values_from = X) %>% rename(lfpr_m = M, lfpr_f = F)
 
 # GII (UNDP 2025 Technical Notes) ----------------------------------------------
@@ -133,9 +138,9 @@ calc_gii <- function(mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m) {
 }
 gii_at <- function(x, m) calc_gii(m, x$abr, x$pr_f, x$pr_m, x$se_f, x$se_m, x$lfpr_f, x$lfpr_m)
 
-# Validation against UNDP's published 2022 values
-d_val <- read_excel("hdr-data-all-2022.xlsx") %>%
-  select(country, indicatorCode, value) %>%
+# Validation against UNDP's published 2022 values for all countries
+d_val <- read_excel("hdr-data.xlsx") %>% filter(as.numeric(year) == 2022) %>%
+  mutate(value = as.numeric(value)) %>% select(country, indicatorCode, value) %>%
   pivot_wider(names_from = indicatorCode, values_from = value) %>%
   drop_na(gii, mmr, abr, pr_f, pr_m, se_f, se_m, lfpr_f, lfpr_m)
 dev_2022   <- abs(d_val$gii - gii_at(d_val, d_val$mmr)$gii)
@@ -192,7 +197,7 @@ sensitivity <- imap_dfr(draws, function(dr, nm) {
 colors <- setNames(c(scales::hue_pal()(8), "darkblue"), c(comparators, "Greenland"))
 labels <- bind_rows(filter(hdr, year == 2008) %>% select(country, year, gii),
                     filter(d, year == 2008) %>% transmute(country = "Greenland", year, gii))
-fig1 <- ggplot() +
+fig1a <- ggplot() +
   geom_line(data = hdr, aes(year, gii, color = country), linewidth = 0.8) +
   geom_ribbon(data = d, aes(year, ymin = gii_lo, ymax = gii_hi), fill = "darkblue", alpha = 0.15) +
   geom_line(data = d, aes(year, gii), color = "darkblue", linewidth = 1.2) +
@@ -201,11 +206,47 @@ fig1 <- ggplot() +
                   segment.size = 0.3, segment.color = "grey50") +
   scale_color_manual(values = colors) +
   scale_x_continuous(expand = expansion(mult = c(0.15, 0.05))) +
-  labs(x = "Year", y = "GII") + theme_minimal() + theme(legend.position = "none")
-ggsave("fig1.pdf", fig1, width = 8, height = 5)
+  labs(title = "A. Gender Inequality Index", x = "Year", y = "GII") + theme_minimal() +
+  theme(legend.position = "none", plot.title = element_text(face = "bold", size = 10))
+
+# Component indicators in 2008 and 2023 for panels B-F
+d_fig <- bind_rows(mutate(d, country = "Greenland"), hdr) %>%
+  filter(year %in% c(2008, 2023)) %>%
+  transmute(country, year = factor(year), mmr_lo, mmr_hi,
+            `B. Maternal mortality ratio` = mmr, `C. Adolescent birth rate` = abr,
+            `D. Women in parliament (%)` = pr_f, `E. Education (F/M ratio)` = se_f / se_m,
+            `F. Labor market (F/M ratio)` = lfpr_f / lfpr_m) %>%
+  pivot_longer(-c(country, year, mmr_lo, mmr_hi), names_to = "indicator") %>%
+  mutate(country = factor(country, levels = rev(c("Greenland", sort(comparators)))),
+         lo = if_else(indicator == "B. Maternal mortality ratio", mmr_lo, NA_real_),
+         hi = if_else(indicator == "B. Maternal mortality ratio", mmr_hi, NA_real_))
+
+# Common scale for the two ratio panels
+d_limits <- tibble(indicator = rep(c("E. Education (F/M ratio)", "F. Labor market (F/M ratio)"), each = 2),
+                   value = rep(c(0.75, 1.05), 2))
+
+# Panels B-F: component indicators by country
+fig1b <- ggplot(d_fig, aes(value, country, color = country)) +
+  geom_blank(data = d_limits, aes(x = value), inherit.aes = FALSE) +
+  geom_line(aes(group = country), linewidth = 0.6) +
+  geom_errorbar(data = filter(d_fig, !is.na(lo), year == "2008"), aes(xmin = lo, xmax = hi),
+                width = 0.3, orientation = "y", position = position_nudge(y = 0.25)) +
+  geom_errorbar(data = filter(d_fig, !is.na(lo), year == "2023"), aes(xmin = lo, xmax = hi),
+                width = 0.3, orientation = "y", position = position_nudge(y = -0.25)) +
+  geom_point(aes(shape = year), size = 2, fill = "white", stroke = 0.8) +
+  scale_shape_manual(values = c("2008" = 21, "2023" = 16), name = NULL) +
+  scale_color_manual(values = colors, guide = "none") +
+  scale_x_continuous(breaks = scales::breaks_pretty(n = 3)) +
+  facet_wrap(~indicator, nrow = 1, scales = "free_x", labeller = label_wrap_gen(width = 16)) +
+  labs(x = NULL, y = NULL) + theme_minimal(base_size = 9) +
+  theme(legend.position = "bottom", strip.text = element_text(hjust = 0, face = "bold"))
+
+# Combine the panels and save
+fig1 <- fig1a / fig1b + plot_layout(heights = c(2, 1))
+ggsave("fig1.pdf", fig1, width = 210, height = 210, units = "mm")
 
 # Values reported in the paper -------------------------------------------------
-tertiary_2023 <- read.csv("UDXISCPROH_20260603-142430.csv") %>%
+tertiary_2023 <- read.csv("UDXISCPROH_20260519-114256.csv") %>%
   filter(ISCED11_level_grp == 3, Aar == 2023) %>% group_by(Sex) %>% summarise(X = sum(X))
 
 table2 <- bind_rows(mutate(d, country = "Greenland"), hdr) %>%
@@ -215,7 +256,9 @@ table2 <- bind_rows(mutate(d, country = "Greenland"), hdr) %>%
   pivot_wider(names_from = year, values_from = c(mmr, abr, pr_f, se_ratio, lfpr_ratio)) %>%
   as.data.frame()
 
-list(registered     = c(deaths = sum(d_mmr$deaths), births = sum(d_mmr$births)),
+list(registered     = c(deaths = sum(d_mmr$deaths), births = sum(d_mmr$births),
+                        first = min(d_mmr$year), last = max(d_mmr$year)),
+     employment_link = d_link,
      priors         = priors,
      diagnostics    = diagnostics,
      validation     = validation,
@@ -230,3 +273,5 @@ list(registered     = c(deaths = sum(d_mmr$deaths), births = sum(d_mmr$births)),
      sensitivity    = sensitivity,
      mmr_threshold  = mmr_threshold,
      tertiary_2023  = tertiary_2023)
+print(select(filter(d, year %in% c(2008, 2023)), year, gii, gii_lo, gii_hi, lfpr_f, lfpr_m))
+sessionInfo()
