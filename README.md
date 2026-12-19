@@ -4,26 +4,26 @@ Replication material for the Short Communication "First estimates of the Gender 
 
 ## Contents
 
-| File | Description |
-| --- | --- |
-| `[script].R` | Reproduces all results in the article and in this document, including the check of the parliamentary seat holders against the annual report lists and the values for Table 1 |
-| `greenland-births-deaths.csv` | Live births and maternal deaths by year, 1983–2023, from Statistics Greenland tables BEELD2, SUXLDA1A, and BEXFERT |
-| `BEXFERT_20260518-130702.csv` | Births by year, used for the adolescent birth rate. Statistics Greenland, file BEXFERT |
-| `BEXST6_20260518-131114.csv` | Population by year, used as the denominator of the adolescent birth rate. Statistics Greenland, file BEXST6 |
-| `UDXISCPROH_20260519-114256.csv` | Population aged 16–74 by sex and educational attainment, used for tertiary attainment in 2023. Statistics Greenland, file UDXISCPROH |
-| `ARXBFB5_old_20261209-004249.csv` | Employment rate by sex, 2008–2020, earlier method. Statistics Greenland, file ARXBFB5 |
-| `ARXBFB05_20261209-004249.csv` | Employment rate by sex, 2016–2025, current method. Statistics Greenland, file ARXBFB05 |
-| `greenland-parliament.csv` | Transcription of the annual reports of Inatsisartut (Landstinget before 2009), 2008–2024, with one row per name, list, and page. The lists are members listed on 31 December, members on leave, substitutes, changes of seat holder, corrections where the reports contradict themselves, and the printed seat distributions. The file also gives each seat holder's sex and the page of the photograph it is coded from |
-| `hdr-data.xlsx` | UNDP GII and component indicators for all countries, used for the comparators, the high-income reference group, the check of the implementation, and adolescent birth rates for the alternative priors |
-| `AC597B1_ALL_LATEST.csv` | WHO maternal mortality estimates, used to calibrate the priors |
-| `CLASS_hist_2025_07_01.xlsx` | World Bank historical income classifications, used to select the reference states for the priors and the high-income reference group |
-| `API_SP.DYN.LE00.IN_*.csv` | World Bank life expectancy at birth, used for the alternative priors |
+| File | Description | Source |
+| --- | --- | --- |
+| `gii_greenland.R` | Reproduces all results in the article and in this document, including the check of the parliamentary seat holders against the annual report lists and the values for Table 1 | — |
+| `greenland-births-deaths.csv` | Live births and maternal deaths by year, 1983–2023 | Statistics Greenland, BEXLD2; SUXLDA1A; BEXFERT |
+| `BEXFERT_20260518-130702.csv` | Births by year, used for the adolescent birth rate | Statistics Greenland, BEXFERT |
+| `BEXST6_20260518-131114.csv` | Population by year, used as the denominator of the adolescent birth rate | Statistics Greenland, BEXST6 |
+| `UDXISCPROH_20260519-114256.csv` | Population aged 16–74 by sex and educational attainment, used for tertiary attainment in 2023 | Statistics Greenland, UDXISCPROH |
+| `ARXBFB5_old_20261209-004249.csv` | Employment rate by sex, 2008–2020, earlier method | Statistics Greenland, ARXBFB5 |
+| `ARXBFB05_20261209-004249.csv` | Employment rate by sex, 2016–2025, current method | Statistics Greenland, ARXBFB05 |
+| `greenland-parliament.csv` | Transcription of the annual reports of Inatsisartut (Landstinget before 2009), 2008–2024, with one row per name, list, and page. The lists are members listed on 31 December, members on leave, substitutes, changes of seat holder, corrections where the reports contradict themselves, and the printed seat distributions. The file also gives each seat holder's sex and the page of the photograph it is coded from | Inatsisartut (2007–2024) |
+| `hdr-data.xlsx` | GII and component indicators for all countries, used for the comparators, the high-income reference group, the check of the implementation, and adolescent birth rates for the alternative priors | UNDP (2025a) |
+| `AC597B1_ALL_LATEST.csv` | Maternal mortality estimates, used to calibrate the priors | WHO (2025) |
+| `CLASS_hist_2025_07_01.xlsx` | Historical income classifications, used to select the reference states for the priors and the high-income reference group | World Bank (2025) |
+| `API_SP.DYN.LE00.IN_*.csv` | Life expectancy at birth, used for the alternative priors | World Bank (n.d.) |
 
 In `greenland-parliament.csv`, AR2010 refers to the annual report of Inatsisartut for 2010, and pages are PDF page numbers.
 
 ## Reproducing the results
 
-Set the working directory at the top of `[script].R` to the folder containing the data files and run the script. It prints all results to the console. It stops with an error if the parliament data fail the checks described under Methods.
+Set the working directory at the top of `gii_greenland.R` to the folder containing the data files and run the script. It prints all results to the console. It stops with an error if the parliament data fail the checks described under Methods.
 
 Results were produced on Windows 11 with R 4.4.2, brms 2.22.0, cmdstanr 0.9.0.9000, and CmdStan 2.39.0, together with tidyverse, readxl, and countrycode. The script ends by printing the CmdStan version and `sessionInfo()`.
 
@@ -49,32 +49,32 @@ Results were produced on Windows 11 with R 4.4.2, brms 2.22.0, cmdstanr 0.9.0.90
 ## Data
 
 - The indicators for Greenland and their sources are listed in Table R1. Two indicators depart from UNDP's definitions because matching series are not available for Greenland. Educational attainment is the share of the population aged 16–74 with at least lower secondary education (ISCED level 2), whereas UNDP uses the share of adults aged 25 and older with at least some secondary education. Labor market participation is the employment rate of permanent residents aged 15 and older, whereas UNDP uses the labor force participation rate. These are the closest consistent alternatives available.
-- Statistics Greenland changed its method for the employment rate in 2016. The earlier series covers 2008–2020 in whole percentages and the current series starts in 2016 with higher rates for the same population. The two are linked by the mean ratio of the current to the earlier rate over the five overlapping years 2016–2020, separately for each sex (1.08 for women and 1.03 for men). The values for 2008–2015 are the earlier rates multiplied by these factors, and the values from 2016 onward are the current rates.
-- Women's parliamentary representation is reported officially only for election years, and a single replacement changes the female share by 3.2 percentage points in a parliament of 31 seats. The indicator is therefore the share of women among the members holding a seat on 31 December of each year, derived from the annual reports of Inatsisartut as described under Methods.
-- The attainment table's lowest category combines all levels up to and including lower secondary education, so it cannot distinguish individuals below lower secondary education. Educational attainment as defined here is therefore assigned the value 100% for both sexes in every year, which imposes parity in this component. Monitoring this dimension requires attainment data that distinguish these levels. Tertiary attainment favors women, at 18% against 10% for men in 2023 (computed from `tertiary_2023`).
-- The comparators are the eight member states of the Arctic Council (Canada, Denmark, Finland, Iceland, Norway, the Russian Federation, Sweden, and the United States). Their GII and component indicators are UNDP's published values. Their MMRs are model-based estimates rather than raw annual ratios, so both sides of the comparison rest on smoothed series. Each comparator's values are national averages, dominated by populations outside the Arctic.
-- Five of the comparators are among the most equal countries in the world, so Greenland is also compared with a reference group of high-income countries. The group consists of the 52 countries that the World Bank classified as high income for 2023 and for which UNDP published a GII in both 2008 and 2023. The classification for a data year is taken from the World Bank's classification issued in the following year, as for the prior states. Holding the group fixed means that changes in its median between 2008 and 2023 reflect changes in the same countries rather than changes in coverage. The World Bank classified Greenland as high income in every year from 2008 to 2023 (printed as `greenland_income`). Ranks run from 1 (lowest GII, MMR, and ABR, and highest female share of seats) to 53, including Greenland. Ranks are not computed for education and employment, where Greenland's indicators are defined differently.
-- Greenland's vital registration recorded 11 maternal deaths among 39,180 live births between 1983 and 2023.
+- Statistics Greenland changed its method for the employment rate in 2016. The earlier series covers 2008–2020 in whole percentages and the current series starts in 2016 with higher rates for the same population. The two are linked by the mean ratio of the current to the earlier rate over the five overlapping years 2016–2020, separately for each sex (1.08 for women and 1.03 for men) (Statistics Greenland, ARXBFB5; ARXBFB05). The values for 2008–2015 are the earlier rates multiplied by these factors, and the values from 2016 onward are the current rates.
+- Women's parliamentary representation is reported officially only for election years, and a single replacement changes the female share by 3.2 percentage points in a parliament of 31 seats. The indicator is therefore the share of women among the members holding a seat on 31 December of each year, derived from the annual reports of Inatsisartut (Inatsisartut, 2007–2024) as described under Methods.
+- The attainment table's lowest category combines all levels up to and including lower secondary education, so it cannot distinguish individuals below lower secondary education (Statistics Greenland, UDXISCPROH). Educational attainment as defined here is therefore assigned the value 100% for both sexes in every year, which imposes parity in this component. Monitoring this dimension requires attainment data that distinguish these levels. Tertiary attainment favors women, at 18% against 10% for men in 2023 (computed from `tertiary_2023`).
+- The comparators are the eight member states of the Arctic Council (Canada, Denmark, Finland, Iceland, Norway, the Russian Federation, Sweden, and the United States). Their GII and component indicators are UNDP's published values (UNDP, 2025a). Their MMRs are model-based estimates rather than raw annual ratios, so both sides of the comparison rest on smoothed series. Each comparator's values are national averages, dominated by populations outside the Arctic.
+- Five of the comparators are among the most equal countries in the world, so Greenland is also compared with a reference group of high-income countries. The group consists of the 52 countries that the World Bank classified as high income for 2023 (World Bank, 2025) and for which UNDP published a GII in both 2008 and 2023. The classification for a data year is taken from the World Bank's classification issued in the following year, as for the prior states. Holding the group fixed means that changes in its median between 2008 and 2023 reflect changes in the same countries rather than changes in coverage. The World Bank classified Greenland as high income in every year from 2008 to 2023 (World Bank, 2025) (printed as `greenland_income`). Ranks run from 1 (lowest GII, MMR, and ABR, and highest female share of seats) to 53, including Greenland. Ranks are not computed for education and employment, where Greenland's indicators are defined differently.
+- Greenland's vital registration recorded 11 maternal deaths among 39,180 live births between 1983 and 2023 (Statistics Greenland, BEXLD2; SUXLDA1A; BEXFERT).
 
 ## Methods
 
-**Index.** The GII is computed following UNDP's technical notes. The index measures the loss in achievement across reproductive health, empowerment, and the labor market that results from differences between women and men, relative to a reference standard in which both sexes achieve equally. As in the official calculation, the MMR is bounded between 10 and 1,000 and all other indicators have a floor of 0.1%. The index is unchanged when the figures for both sexes in a dimension are rescaled by a common factor, so the two substituted indicators affect it only through the ratio of female to male achievement.
+**Index.** The GII is computed following UNDP's technical notes (UNDP, 2025b). The index measures the loss in achievement across reproductive health, empowerment, and the labor market that results from differences between women and men, relative to a reference standard in which both sexes achieve equally. As in the official calculation, the MMR is bounded between 10 and 1,000 and all other indicators have a floor of 0.1%. The index is unchanged when the figures for both sexes in a dimension are rescaled by a common factor, so the two substituted indicators affect it only through the ratio of female to male achievement.
 
-**Agreement with UNDP's published values.** The same code is applied to UNDP's component data, and the output is compared with the index that UNDP reports (Table R2). Differences between Greenland and the comparators therefore reflect the underlying indicators rather than the calculation. This check confirms the calculation, but not that the two substituted indicators measure what UNDP's indicators measure.
+**Agreement with UNDP's published values.** The same code is applied to UNDP's component data (UNDP, 2025a), and the output is compared with the index that UNDP reports (Table R2). Differences between Greenland and the comparators therefore reflect the underlying indicators rather than the calculation. This check confirms the calculation, but not that the two substituted indicators measure what UNDP's indicators measure.
 
-**Parliamentary seats.** UNDP takes this indicator from SDG indicator 5.5.1a, which counts the parliamentary mandates held by women. In Greenland the mandate is personal. A member keeps it while on leave, for example while serving in Naalakkersuisut, and keeps it after changing party. A substitute takes part in the work of Inatsisartut during the leave and steps down when the member returns. A seat passes to a new holder only when a member gives up the mandate or dies, and the successor is the next candidate on the same party list. The count therefore includes members on leave and excludes temporary substitutes.
+**Parliamentary seats.** UNDP takes this indicator from SDG indicator 5.5.1a (United Nations, 2026), which counts the parliamentary mandates held by women. In Greenland the mandate is personal. A member keeps it while on leave, for example while serving in Naalakkersuisut, and keeps it after changing party. A substitute takes part in the work of Inatsisartut during the leave and steps down when the member returns. A seat passes to a new holder only when a member gives up the mandate or dies, and the successor is the next candidate on the same party list. The count therefore includes members on leave and excludes temporary substitutes.
 
-The seat holders are reconstructed from the annual reports of Inatsisartut. Each report lists the members on 31 December, the members on leave and their substitutes, the members who left during the year, and the distribution of seats by party. The year-end lists cannot be counted directly, because they show who sits in the chamber and so include substitutes and leave out members on leave. The verification therefore separates what the reports print from the rule applied to it. `greenland-parliament.csv` transcribes the lists, one row per name and page, so that each row can be checked against a single page. The script then derives the seat holders in each year from that year's report as the members listed on 31 December, plus the members on leave, minus the substitutes.
+The seat holders are reconstructed from the annual reports of Inatsisartut (Inatsisartut, 2007–2024). Each report lists the members on 31 December, the members on leave and their substitutes, the members who left during the year, and the distribution of seats by party. The year-end lists cannot be counted directly, because they show who sits in the chamber and so include substitutes and leave out members on leave. The verification therefore separates what the reports print from the rule applied to it. `greenland-parliament.csv` transcribes the lists, one row per name and page, so that each row can be checked against a single page. The script then derives the seat holders in each year from that year's report as the members listed on 31 December, plus the members on leave, minus the substitutes.
 
 The reports contradict themselves in a few places, and each departure from a printed list is recorded as a correction with its evidence (26 rows). Most concern members of Naalakkersuisut missing from the leave tables, such as five members on leave in 2017 who appear on leave in the 2018 report without any recorded departure. Others concern substitutes listed as on leave, such as Nikkulaat Jeremiassen in 2018 and Agathe Fontain in 2023, and members listed as substitutes, such as Hans Peter Poulsen in 2022 and Karl Tobiassen in 2023. No succession is named in the reports, so each is identified from the dates on which the successor's status changes. For example, Stine Egede left on 26 September 2023, the day on which Hans Aronsen's leave began with Mariia Simonsen as his substitute.
 
-The script tests that every year has 31 different seat holders and that each year-end list equals the previous year's list with that year's recorded changes applied, which compares the year-end lists with the departure tables in the same reports in ten pairs of years. It also compares the party totals with the printed seat distributions (printed as `check_mandates`). These agree in every year except where a substitute changed party, since the reports count Anders Olsen under Siumut in 2010–2012 and Knud Mathiassen as independent in 2023, although both sat as substitutes for Inuit Ataqatigiit. Sex is coded from the photographs in the reports, and the file gives the report and page for each person. The one seat holder never pictured, Vittus Qujaukitsoq, was on leave throughout and is coded from his biography. The counts agree with the number of women elected in 2009, 2013, 2014, and 2018 according to Statistics Greenland [table reference]. Table R5 lists the changes behind each year's count, and the GII changes by 0.004 to 0.006 for one woman more or fewer (printed by the script as `parliament_pm1`).
+The script tests that every year has 31 different seat holders and that each year-end list equals the previous year's list with that year's recorded changes applied, which compares the year-end lists with the departure tables in the same reports in ten pairs of years. It also compares the party totals with the printed seat distributions (printed as `check_mandates`). These agree in every year except where a substitute changed party, since the reports count Anders Olsen under Siumut in 2010–2012 and Knud Mathiassen as independent in 2023, although both sat as substitutes for Inuit Ataqatigiit. Sex is coded from the photographs in the reports, and the file gives the report and page for each person. The one seat holder never pictured, Vittus Qujaukitsoq, was on leave throughout and is coded from his biography. Table R5 lists the changes behind each year's count, and the GII changes by 0.004 to 0.006 for one woman more or fewer (printed by the script as `parliament_pm1`).
 
 **MMR model.** The MMR is estimated with the Bayesian generalized additive model of Author (2026). Each observed annual ratio is treated as a noisy measurement of a smooth trajectory, modeled as a thin-plate regression spline in calendar year with basis dimension 10. The sampling error of each observation enters as a known standard error, calculated from the rate pooled over the whole series (with 3/8 added to the total number of deaths) and from that year's births. This pooled construction is necessary because an error term based on each year's own count would assign the greatest precision to exactly the years in which no deaths occur. A residual standard deviation absorbs any additional variation. In brms, the model is `mmr | se(obs_se, sigma = TRUE) ~ s(year, bs = "tp", k = 10)` with a Gaussian likelihood.
 
-**Priors.** The priors for the intercept and the residual standard deviation are calibrated on WHO estimates for small states that either depend on a larger neighboring health system for specialized care or are geographically isolated, two conditions that Greenland shares. Thirteen states meet these conditions (Andorra, Antigua and Barbuda, the Bahamas, Barbados, Brunei Darussalam, Cyprus, Iceland, Malta, Monaco, Nauru, Palau, San Marino, and Seychelles). Of these, the reference states are those that the World Bank classified as high income in every year in which it classified them, from the start of its historical classifications in 1988 through 2024, and that have at least 20 years of WHO estimates. Six states meet these criteria (Andorra, the Bahamas, Brunei Darussalam, Iceland, Monaco, and San Marino). The intercept prior is a Student-*t* distribution with three degrees of freedom, centered at the median of their mean MMRs (13.25), with a scale equal to the standard deviation of their mean MMRs divided by the square root of three (15.61). The residual prior is a half-*t* distribution with three degrees of freedom and a scale equal to their average within-country standard deviation (9.41). The standard deviation of the spline has a half-normal(0, 20) prior.
+**Priors.** The priors for the intercept and the residual standard deviation are calibrated on WHO estimates (WHO, 2025) for small states that either depend on a larger neighboring health system for specialized care or are geographically isolated, two conditions that Greenland shares. Thirteen states meet these conditions (Andorra, Antigua and Barbuda, the Bahamas, Barbados, Brunei Darussalam, Cyprus, Iceland, Malta, Monaco, Nauru, Palau, San Marino, and Seychelles). Of these, the reference states are those that the World Bank classified as high income in every year in which it classified them (World Bank, 2025), from the start of its historical classifications in 1988 through 2024, and that have at least 20 years of WHO estimates. Six states meet these criteria (Andorra, the Bahamas, Brunei Darussalam, Iceland, Monaco, and San Marino). The intercept prior is a Student-*t* distribution with three degrees of freedom, centered at the median of their mean MMRs (13.25), with a scale equal to the standard deviation of their mean MMRs divided by the square root of three (15.61). The residual prior is a half-*t* distribution with three degrees of freedom and a scale equal to their average within-country standard deviation (9.41). The standard deviation of the spline has a half-normal(0, 20) prior.
 
-**Sensitivity to the prior.** Because the choice of reference group mainly affects the level of the MMR, the model is also estimated with a vague prior (Student-*t* scales of 100 for the intercept and 50 for the residual standard deviation) and with priors calibrated on the five, eight, and twelve countries closest to Greenland in life expectancy and adolescent birth rate (Table R3). Closeness is the Euclidean distance between standardized means over 2008–2023 of life expectancy and the logarithm of the adolescent birth rate, using countries with at least eight years of data.
+**Sensitivity to the prior.** Because the choice of reference group mainly affects the level of the MMR, the model is also estimated with a vague prior (Student-*t* scales of 100 for the intercept and 50 for the residual standard deviation) and with priors calibrated on the five, eight, and twelve countries closest to Greenland in life expectancy and adolescent birth rate (World Bank, n.d.; UNDP, 2025a) (Table R3). Closeness is the Euclidean distance between standardized means over 2008–2023 of life expectancy and the logarithm of the adolescent birth rate, using countries with at least eight years of data.
 
 **Estimation.** The model is fitted to the full registration history from 1983 to 2023 so that the study period does not sit at the edge of the spline. Four chains of 2,000 iterations, of which 1,000 are warm-up, were run with `adapt_delta = 0.99`, `max_treedepth = 12`, and seed 44. The main model produced no divergent transitions and a maximum R-hat of 1.003. The posterior mean for each year enters the index, so Greenland's GII is computed from the posterior mean MMR rather than averaged over draws. The 10th and 90th percentiles of the draws give the 80% credible intervals reported for the MMR. Because the GII rises monotonically with the MMR when the other indicators are fixed, evaluating it at these two values gives the 10th and 90th percentiles of its posterior distribution. All other indicators are treated as observed without error, so the intervals reflect uncertainty in the MMR alone.
 
@@ -84,11 +84,11 @@ The script tests that every year has 31 different seat holders and that each yea
 
 | Dimension | Indicator | UNDP definition | Source |
 | --- | --- | --- | --- |
-| Health | Maternal mortality ratio per 100,000 live births | Same | Statistics Greenland, BEELD2, SUXLDA1A, BEXFERT |
-| Health | Births per 1,000 women aged 15–19 | Same | Statistics Greenland, BEXFERT, BEXST6 |
-| Empowerment | Female share of parliamentary seats on 31 December | Same | Annual reports of Inatsisartut |
+| Health | Maternal mortality ratio per 100,000 live births | Same | Statistics Greenland, BEXLD2; SUXLDA1A; BEXFERT |
+| Health | Births per 1,000 women aged 15–19 | Same | Statistics Greenland, BEXFERT; BEXST6 |
+| Empowerment | Female share of parliamentary seats on 31 December | Same | Inatsisartut (2007–2024) |
 | Empowerment | Share aged 16–74 with at least lower secondary education | Share aged 25 and older with at least some secondary education | Statistics Greenland, UDXISCPROH |
-| Labor market | Employment rate, ages 15 and older | Labor force participation rate | Statistics Greenland, ARXBFB5, ARXBFB05 |
+| Labor market | Employment rate, ages 15 and older | Labor force participation rate | Statistics Greenland, ARXBFB5; ARXBFB05 |
 
 ### Table R2. Agreement with UNDP's published GII
 
@@ -96,6 +96,8 @@ The script tests that every year has 31 different seat holders and that each yea
 | --- | ---: | ---: | ---: |
 | All countries with complete indicators, 2022 | 172 countries | 0.0002 | 0.0005 |
 | Eight comparators, 2008–2023 | 128 country-years | 0.0003 | 0.0005 |
+
+Source: author's calculations from UNDP (2025a).
 
 ### Table R3. Sensitivity to the MMR prior
 
@@ -142,10 +144,55 @@ The five closest countries are Dominica, Kyrgyzstan, Saint Kitts and Nevis, Samo
 | 2022 | 10 | None. Sofia Geisler to Mikivsuk Thomassen and Aslak W. Jensen to Hans Peter Poulsen |
 | 2023 | 9 | Stine Egede to Hans Aronsen (−1) |
 
-Sources are the annual reports of Inatsisartut for 2007–2024.
+Source: Inatsisartut (2007–2024).
 
 ## References
 
 Author (2026). Details omitted for double-anonymized review.
 
-[Statistics Greenland data tables, annual reports of Inatsisartut, UNDP data and technical notes, WHO estimates, and World Bank classifications: complete from refs.bib with table code, last-updated year, retrieval date, and URL.]
+Inatsisartut (2007–2024). *Årsberetning for Inatsisartut* [Annual report of Inatsisartut], 2007–2024. Bureau for Inatsisartut, Nuuk. Reports up to 2008 were published under the name Landstinget. Danish editions, as linked from [Årsberetninger](https://inatsisartut.gl/da/dokumenter/nyheder/aarsberetninger/) (2003–2023) and [Publikationer](https://inatsisartut.gl/da/dokumenter/publikationer/) (2024). The reports used are:
+
+| Year | Report |
+| --- | --- |
+| 2007 | [Årsberetning 2007](https://inatsisartut.gl/media/ly2mklwr/d-inatsisartut-website-inatsisartutgl-media-7362-2007-aarsberetning-for-landstinget-dk.pdf) |
+| 2008 | [Årsberetning 2008](https://inatsisartut.gl/media/mvteznd5/d-inatsisartut-website-inatsisartutgl-media-7370-labu_aarsberetning_2008_dk.pdf) |
+| 2009 | [Årsberetning 2009](https://inatsisartut.gl/media/amkcbr4v/d-inatsisartut-website-inatsisartutgl-media-204984-2009-aarsberetning-for-inatsisartut-dk.pdf) |
+| 2010 | [Årsberetning 2010](https://inatsisartut.gl/media/xynftrgb/d-inatsisartut-website-inatsisartutgl-media-8863-2010-aarsberetning-for-inatsisartut-dk.pdf) |
+| 2011 | [Årsberetning 2011](https://inatsisartut.gl/media/0bnaqm32/d-inatsisartut-website-inatsisartutgl-media-14139-2011-aarsberetning-for-inatsisartut-dk.pdf) |
+| 2012 | [Årsberetning 2012](https://inatsisartut.gl/media/ylqpvxdu/d-inatsisartut-website-inatsisartutgl-media-17307-2012-aarsberetning-for-inatsisartut-web-da.pdf) |
+| 2013 | [Årsberetning 2013](https://inatsisartut.gl/media/swkjcwtj/d-inatsisartut-website-inatsisartutgl-media-27360-2013-aarsberetning-for-inatsisartut-da.pdf) |
+| 2014 | [Årsberetning 2014](https://inatsisartut.gl/media/kb2buq31/d-inatsisartut-website-inatsisartutgl-media-31312-2014-aarsberetning-for-inatsisartut-da.pdf) |
+| 2015 | [Årsberetning 2015](https://inatsisartut.gl/media/yhidu3pv/d-inatsisartut-website-inatsisartutgl-media-35057-2015-aarsberetning-for-inatsisartut-da-web.pdf) |
+| 2016 | [Årsberetning 2016](https://inatsisartut.gl/media/ymldea4p/2016-aarsberetning-for-inatsisartut-da-web.pdf) |
+| 2017 | [Årsberetning 2017](https://inatsisartut.gl/media/vroblr3t/v-produkter-2017-aarsberetning-for-inatsisartut-da.pdf) |
+| 2018 | [Årsberetning 2018](https://inatsisartut.gl/media/uq5cq5mk/2018-aarsberetning-for-inatsisartut-web-da.pdf) |
+| 2019 | [Årsberetning 2019](https://inatsisartut.gl/media/cqnhgfza/2019_aarsberetning_da.pdf) |
+| 2020 | [Årsberetning 2020](https://inatsisartut.gl/media/5j0j4klh/2020_aarsberetning_for_inatsisartut_da.pdf) |
+| 2021 | [Årsberetning 2021](https://inatsisartut.gl/media/ptbes5fg/2021_aarsberetning_for_inatsisartut_da.pdf) |
+| 2022 | [Årsberetning 2022](https://inatsisartut.gl/media/sp0mzrgp/2022_aarsberetning_for_inatsisartut_da_low.pdf) |
+| 2023 | [Årsberetning 2023](https://inatsisartut.gl/media/szbpkin0/2023_aarsberetning_for_inatsisartut_da_low.pdf) |
+| 2024 | [Årsberetning 2024](https://inatsisartut.gl/media/tdzb5so3/2024_aarsberetning_for_inatsisartut_da_low.pdf) |
+
+Statistics Greenland. StatBank Greenland ([bank.stat.gl](https://bank.stat.gl)). Cited in the text by the matrix code used in the file names, for example (Statistics Greenland, BEXFERT).
+
+| Matrix | Table | Location | Retrieved |
+| --- | --- | --- | --- |
+| BEXFERT | Live births by mothers age and cohort [BEEFERT] | [bank.stat.gl/BEEFERT](https://bank.stat.gl/BEEFERT) | 18 May 2026 |
+| BEXST6 | Population by citizenship [BEEST6] | [bank.stat.gl/BEEST6](https://bank.stat.gl/BEEST6) | 18 May 2026 |
+| BEXLD2 | Deaths by time, district, residence, cause of death and sex [BEELD2] (discontinued) | [StatBank archive, population](https://bank.stat.gl/pxweb/en/Greenland/Greenland__BE__BE99/) | Not recorded |
+| SUXLDA1A | Underlying causes of death (a-list) [SUELDA1A] | [bank.stat.gl/SUELDA1A](https://bank.stat.gl/SUELDA1A) | 8 September 2026 |
+| UDXISCPROH | Educational attainment (16–74 years) by level of education and sex | [bank.stat.gl](https://bank.stat.gl) (Education, Educational attainment) | 19 May 2026 |
+| ARXBFB5 | Main employment and employment rate for permanent residents by time, district, place of residence and gender, 2008–2020 (discontinued; no longer listed in StatBank, record at Arctic Statistics) | [Arctic Statistics, table 16690](https://www.arcticstat.org/research/details/16690) | 9 December 2026 |
+| ARXBFB05 | Main employment and employment rate for permanent residents by time, area, place of residence, gender and age [AREBFB05] | [StatBank, employment](https://bank.stat.gl/pxweb/en/Greenland/Greenland__AR__AR30/) | 9 December 2026 |
+
+UNDP (2025a). Human Development Report 2025: Gender Inequality Index and component indicators, 2008–2023. Human Development Data Center [data set]. [hdr.undp.org/data-center](https://hdr.undp.org/data-center) (retrieved 19 May 2026).
+
+UNDP (2025b). Human Development Report 2025: Technical notes. Human Development Report Office. [HDR25 Technical Notes](https://hdr.undp.org/sites/default/files/2025_HDR/HDR25_Technical_Notes.pdf)
+
+United Nations (2026). Global indicator framework for the Sustainable Development Goals and targets of the 2030 Agenda for Sustainable Development (E/CN.3/2026/12, Annex I). United Nations Statistics Division. [Global indicator framework](https://unstats.un.org/sdgs/indicators/Global-Indicator-Framework-after-2026-refinement_Eng.pdf)
+
+WHO (2025). Maternal mortality ratio (per 100 000 live births) [Indicator AC597B1]. Estimates by the UN Maternal Mortality Estimation Inter-agency Group, last updated 10 April 2025. [data.who.int, AC597B1](https://data.who.int/indicators/i/C071DCB/AC597B1) (retrieved 25 March 2026).
+
+World Bank (2025). Historical classification by income (CLASS_hist, release of 1 July 2025). [World Bank Data Help Desk](https://datahelpdesk.worldbank.org/knowledgebase/articles/378833-how-are-the-income-group-thresholds-determined)
+
+World Bank (n.d.). Life expectancy at birth, total (years) [SP.DYN.LE00.IN]. World Development Indicators. [data.worldbank.org, SP.DYN.LE00.IN](https://data.worldbank.org/indicator/SP.DYN.LE00.IN)
